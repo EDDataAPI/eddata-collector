@@ -7,7 +7,7 @@ const {
 const { createSnapshots, areSnapshotsFresh, getSnapshotPaths } = require('./snapshot-databases')
 const fs = require('fs')
 const path = require('path')
-const { EDDATA_CACHE_DIR, SKIP_TRADE_DB_SNAPSHOTS } = require('../../lib/consts')
+const { EDDATA_CACHE_DIR, EDDATA_TRADE_DB, SKIP_TRADE_DB_SNAPSHOTS } = require('../../lib/consts')
 
 ;(async () => {
   console.log('Updating stats for commodities…')
@@ -23,17 +23,24 @@ const { EDDATA_CACHE_DIR, SKIP_TRADE_DB_SNAPSHOTS } = require('../../lib/consts'
   // Connect to snapshot databases
   const paths = getSnapshotPaths()
 
-  // Check if trade.db snapshot exists before attempting to open it
-  const tradeDbExists = !SKIP_TRADE_DB_SNAPSHOTS && fs.existsSync(paths.tradeDb)
+  // Use trade.db snapshot if available; otherwise read live trade.db in WAL readonly mode (0 extra RAM/disk)
+  const tradeDbPath = (!SKIP_TRADE_DB_SNAPSHOTS && fs.existsSync(paths.tradeDb))
+    ? paths.tradeDb
+    : (fs.existsSync(EDDATA_TRADE_DB) ? EDDATA_TRADE_DB : null)
 
-  if (!tradeDbExists) {
-    console.log('⚡ Cannot generate commodity stats - trade.db snapshot not available')
-    console.log('   Set SKIP_TRADE_DB_SNAPSHOTS=false to enable trade database snapshots')
-    console.log('   Note: Requires sufficient RAM (recommend 16GB+) as trade.db is 7GB+')
+  if (!tradeDbPath) {
+    console.log('⚡ Cannot generate commodity stats - trade.db not found')
     process.exit(0)
   }
 
-  const tradeDb = new SqliteDatabase(paths.tradeDb, { readonly: true })
+  if (tradeDbPath === EDDATA_TRADE_DB) {
+    console.log('  ⚡ Reading live trade.db in WAL readonly mode (SKIP_TRADE_DB_SNAPSHOTS=true, memory-safe)')
+  }
+
+  const tradeDb = new SqliteDatabase(tradeDbPath, { readonly: true })
+  tradeDb.pragma('busy_timeout = 5000')
+  tradeDb.pragma('cache_size = -65536')
+  tradeDb.pragma('temp_store = FILE')
   const systemsDb = new SqliteDatabase(paths.systemsDb, { readonly: true })
   const stationsDb = new SqliteDatabase(paths.stationsDb, { readonly: true })
 

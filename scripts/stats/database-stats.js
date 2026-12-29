@@ -1,6 +1,6 @@
 const fs = require('fs')
 const SqliteDatabase = require('better-sqlite3')
-const { EDDATA_CACHE_DIR, EDDATA_DATABASE_STATS, SKIP_TRADE_DB_SNAPSHOTS } = require('../../lib/consts')
+const { EDDATA_CACHE_DIR, EDDATA_DATABASE_STATS, EDDATA_TRADE_DB, SKIP_TRADE_DB_SNAPSHOTS } = require('../../lib/consts')
 const { getISOTimestamp } = require('../../lib/utils/dates')
 const { createSnapshots, areSnapshotsFresh, getSnapshotPaths } = require('./snapshot-databases')
 
@@ -25,9 +25,16 @@ const { createSnapshots, areSnapshotsFresh, getSnapshotPaths } = require('./snap
   const locationsDb = new SqliteDatabase(paths.locationsDb, { readonly: true })
   const stationsDb = new SqliteDatabase(paths.stationsDb, { readonly: true })
 
-  // Only open trade.db snapshot if it exists (may be skipped on memory-constrained servers)
-  const tradeDbExists = !SKIP_TRADE_DB_SNAPSHOTS && fs.existsSync(paths.tradeDb)
-  const tradeDb = tradeDbExists ? new SqliteDatabase(paths.tradeDb, { readonly: true }) : null
+  // Use snapshot if available; otherwise read live trade.db in WAL readonly mode (0 extra RAM/disk)
+  const tradeDbPath = (!SKIP_TRADE_DB_SNAPSHOTS && fs.existsSync(paths.tradeDb))
+    ? paths.tradeDb
+    : (fs.existsSync(EDDATA_TRADE_DB) ? EDDATA_TRADE_DB : null)
+  const tradeDb = tradeDbPath ? new SqliteDatabase(tradeDbPath, { readonly: true }) : null
+  if (tradeDb) {
+    tradeDb.pragma('busy_timeout = 5000')
+    tradeDb.pragma('cache_size = -65536')
+    tradeDb.pragma('temp_store = FILE')
+  }
 
   // Optimized: Single combined query instead of 4 sub-queries for commodity stats
   // Skip if trade.db snapshot doesn't exist (SKIP_TRADE_DB_SNAPSHOTS=true)

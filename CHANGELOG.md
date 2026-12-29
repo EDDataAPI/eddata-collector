@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed unused `koa-bodyparser` middleware.
 
 ### Fixed
+- Added WAL read-only fallback in `scripts/stats/database-stats.js` and `scripts/stats/commodity-stats.js` so trade stats, `commodities.json`, and `commodity-ticker.json` are generated memory-safely even when `SKIP_TRADE_DB_SNAPSHOTS=true`.
 - Fixed critical `getSystemSector()` argument bug across all 6 call sites (passing `(x, y, z)` coordinates instead of `systemName`).
 - Fixed data loss in `approach-settlement-event.js` where existing station rows were overwritten with `NULL` values instead of updated.
 - Fixed Sol `(0, 0, 0)` coordinate check in `lib/stats/commodity-stats.js` treating `0` as missing coordinates.
