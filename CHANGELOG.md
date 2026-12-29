@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (1.3.1)
+- Updated `scripts/stats/database-stats.js` to read all 4 live SQLite WAL databases directly in `readonly` mode instead of reusing stale 6-hour snapshots that showed `0` systems/stations/carriers.
+
 ### Added (1.3.0)
 - Added `CarrierJump` event handler (`lib/event-handlers/journal-event/carrierjump-event.js`) aligned with EDDN `journal/1` to keep Fleet Carrier system coordinates up to date on jump.
 - Persisted `carrierDockingAccess`, `prohibited`, and `stationType` from EDDN `commodity/3` (EDDN PR `#220`/`#221`) on both new and existing stations in `commodity-event.js`.
