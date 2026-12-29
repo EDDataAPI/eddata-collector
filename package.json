@@ -1,6 +1,6 @@
 {
   "name": "eddata-collector",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Elite Dangerous Data Collector - Collects and processes EDDN data for the EDData API",
   "main": "index.js",
   "scripts": {
@@ -9,6 +9,7 @@
     "test": "node tests",
     "download": "node --disable-warning=DEP0180 scripts/download.js",
     "import": "node --disable-warning=DEP0180 scripts/import-data.js",
+    "import:mining": "node --disable-warning=DEP0180 scripts/import-mining-spansh.js",
     "backup": "node --disable-warning=DEP0180 scripts/backup.js",
     "backup:compress": "node --disable-warning=DEP0180 scripts/backup-compress.js",
     "restore": "node --disable-warning=DEP0180 scripts/restore.js",

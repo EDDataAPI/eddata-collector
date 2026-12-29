@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (1.6.0)
+- Added planetary ring & mining hotspot ingestion into `locations.db` (`rings` and `ring_hotspots` tables with composite/coordinate indexes):
+  - `lib/event-handlers/journal-event/scan-event.js` ingests `Scan` events exclusively for ringed bodies (ring class, reserve level, radii, mass, distance to arrival) to keep disk and RAM usage minimal.
+  - `lib/event-handlers/journal-event/saa-signals-event.js` ingests ring mining hotspots from both `journal/1` (`SAASignalsFound`) and `fssbodysignals/1`, normalizing commodity slugs to match `trade.db`.
+  - Added streaming Spansh seed importer (`scripts/import-mining-spansh.js`, `npm run import:mining`) to seed thousands of populated-bubble rings and hotspots with `<60 MB` RAM.
+
 ### Added (1.5.0)
 - Added internal-only Prometheus `/metrics` endpoint (`@prometheus-io/client`, `lib/metrics.js`) exposing default Node.js runtime metrics, EDDN live message counts by schema, EDDN error & connection gauges, SQLite database file sizes (`systems.db`, `locations.db`, `stations.db`, `trade.db`), and live entity counts from `database-stats.json`.
 

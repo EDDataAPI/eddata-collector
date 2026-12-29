@@ -68,6 +68,7 @@ const discoveryScanEvent = require('./lib/event-handlers/discovery-scan-event')
 const navRouteEvent = require('./lib/event-handlers/navroute-event')
 const approachSettlementEvent = require('./lib/event-handlers/approach-settlement-event')
 const journalEvent = require('./lib/event-handlers/journal-event')
+const saaSignalsEvent = require('./lib/event-handlers/journal-event/saa-signals-event')
 const { closeAllDatabaseConnections } = require('./lib/db')
 const metrics = require('./lib/metrics')
 
@@ -578,6 +579,9 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
             break
           case 'https://eddn.edcd.io/schemas/journal/1':
             journalEvent(payload)
+            break
+          case 'https://eddn.edcd.io/schemas/fssbodysignals/1':
+            saaSignalsEvent(payload)
             break
         }
       } catch (handlerError) {
