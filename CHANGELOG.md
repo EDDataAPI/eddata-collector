@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (1.2.0)
+- Replaced custom `console` timestamp monkey-patching with `pino` structured logging (`lib/logger.js`).
+- Replaced manual HTTP security headers with `koa-helmet`.
+- Replaced manual cooldown tracking with `rate-limiter-flexible` (`RateLimiterMemory` for global and `/refresh-stats` limits).
+- Replaced manual `Set` message deduplication cache with `lru-cache` (`LRUCache`, max 50,000 entries, 10-minute TTL).
+- Replaced raw `https.get` wrappers in `lib/stats/commodity-stats.js` and `scripts/stats/galnet-news.js` with native `fetch` + `AbortSignal.timeout()`.
+- Replaced custom recursive `getFolderSizeSync` in `scripts/backup.js` with `get-folder-size`.
+- Replaced hand-rolled CLI flag parser in `scripts/import-data.js` with Node.js built-in `node:util` `parseArgs`.
+
 ### Added
 - Admin token authentication (`EDDATA_ADMIN_TOKEN`), in-flight execution lock, and 60-second cooldown on `POST /refresh-stats`.
 - Configurable CORS allowlist (`EDDATA_ALLOWED_ORIGINS`, defaulting to `https://eddata.app,https://www.eddata.app`) and HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).

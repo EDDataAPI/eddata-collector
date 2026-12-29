@@ -23,6 +23,7 @@
  */
 
 const fs = require('fs')
+const { parseArgs } = require('node:util')
 const SqlLiteDatabase = require('better-sqlite3')
 const byteSize = require('byte-size')
 
@@ -450,35 +451,43 @@ class DatabaseImporter {
   }
 }
 
-// Parse command line arguments
-function parseArgs () {
-  const args = {}
-
-  for (let i = 2; i < process.argv.length; i++) {
-    const arg = process.argv[i]
-
-    if (arg.startsWith('--')) {
-      const [key, value] = arg.substring(2).split('=')
-
-      if (value === undefined) {
-        // Boolean flag
-        args[key] = true
-      } else {
-        // Key-value pair
-        args[key] = value
-      }
-    }
+// Parse command line arguments via native node:util parseArgs
+function getCliArgs () {
+  const { values } = parseArgs({
+    options: {
+      source: { type: 'string' },
+      target: { type: 'string' },
+      mode: { type: 'string', default: 'merge' },
+      table: { type: 'string' },
+      'dry-run': { type: 'boolean', default: false },
+      validate: { type: 'boolean', default: false },
+      'batch-size': { type: 'string', default: '10000' },
+      'skip-errors': { type: 'boolean', default: false },
+      force: { type: 'boolean', default: false },
+      help: { type: 'boolean', default: false }
+    },
+    strict: false
+  })
+  return {
+    source: values.source,
+    target: values.target,
+    mode: values.mode,
+    table: values.table,
+    dryRun: Boolean(values['dry-run']),
+    validate: Boolean(values.validate),
+    batchSize: parseInt(values['batch-size'], 10) || 10000,
+    skipErrors: Boolean(values['skip-errors']),
+    force: Boolean(values.force),
+    help: Boolean(values.help)
   }
-
-  return args
 }
 
 // Main execution
 ;(async () => {
-  const args = parseArgs()
+  const args = getCliArgs()
 
   // Show help if no arguments
-  if (Object.keys(args).length === 0 || args.help) {
+  if ((!args.source && !args.target) || args.help) {
     console.log(`
 EDData SQLite Import Tool
 

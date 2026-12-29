@@ -3,61 +3,7 @@ const fs = require('fs')
 const os = require('os')
 const checkDiskSpace = require('check-disk-space').default
 const byteSize = require('byte-size')
-
-// Synchronous folder size calculation with depth limiting
-// Used for pre-backup disk space checks
-function getFolderSizeSync (folderPath) {
-  try {
-    let totalSize = 0
-    const visited = new Set()
-    const maxDepth = 50
-
-    function calculateSizeSync (dirPath, currentDepth = 0) {
-      if (currentDepth > maxDepth) {
-        console.warn(`Warning: Maximum depth (${maxDepth}) reached for ${dirPath}`)
-        return
-      }
-
-      try {
-        const realPath = fs.realpathSync(dirPath)
-        if (visited.has(realPath)) {
-          return // Avoid circular symlinks
-        }
-        visited.add(realPath)
-
-        const items = fs.readdirSync(dirPath, { withFileTypes: true })
-
-        for (const item of items) {
-          const fullPath = path.join(dirPath, item.name)
-
-          if (item.isFile()) {
-            try {
-              const stats = fs.statSync(fullPath, { bigint: false })
-              totalSize += Number(stats.size)
-            } catch (statError) {
-              console.warn(`Warning: Could not stat file ${fullPath}:`, statError.message)
-            }
-          } else if (item.isDirectory()) {
-            calculateSizeSync(fullPath, currentDepth + 1)
-          }
-          // Skip symbolic links, sockets, FIFOs, etc.
-        }
-      } catch (error) {
-        // Ignore permission errors or missing directories
-        console.warn(`Warning: Could not access ${dirPath}:`, error.message)
-      }
-    }
-
-    if (fs.existsSync(folderPath)) {
-      calculateSizeSync(folderPath)
-    }
-
-    return totalSize
-  } catch (error) {
-    console.error('Error calculating folder size:', error.message)
-    return 0
-  }
-}
+const getFolderSize = require('get-folder-size').default || require('get-folder-size')
 
 const {
   writeBackupLog,
@@ -90,7 +36,9 @@ const { locationsDb, tradeDb, stationsDb, systemsDb } = require('../lib/db')
   const pathToStationsDbBackup = path.join(EDDATA_BACKUP_DIR, 'stations.db')
   const pathToSystemsDbBackup = path.join(EDDATA_BACKUP_DIR, 'systems.db')
 
-  const dataDirSizeInBytes = (os.platform() !== 'win32') ? getFolderSizeSync(EDDATA_DATA_DIR) : 0
+  const dataDirSizeInBytes = (os.platform() !== 'win32' && fs.existsSync(EDDATA_DATA_DIR))
+    ? await getFolderSize.loose(EDDATA_DATA_DIR)
+    : 0
   const freeDiskSpaceInBytes = (await checkDiskSpace(EDDATA_BACKUP_DIR)).free
 
   writeBackupLog('Checking disk space')

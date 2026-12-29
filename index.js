@@ -1,32 +1,10 @@
 const Package = require('./package.json')
+const logger = require('./lib/logger')
 
-// Prepend time (HH:MM:SS) to all console output to improve logs and tracing
-const _origConsole = {
-  log: console.log.bind(console),
-  info: console.info.bind(console),
-  warn: console.warn.bind(console),
-  error: console.error.bind(console),
-  debug: console.debug ? console.debug.bind(console) : console.log.bind(console)
-}
-const _ts = () => new Date().toTimeString().slice(0, 8)
-for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
-  console[level] = (...args) => {
-    const prefix = `[${_ts()}]`
-    if (args.length > 0 && typeof args[0] === 'string') {
-      // Prepend timestamp into the format string so util.format still works
-      args[0] = `${prefix} ${args[0]}`
-      _origConsole[level](...args)
-    } else {
-      _origConsole[level](prefix, ...args)
-    }
-  }
-}
-
-console.log(`EDData Collector v${Package.version} starting`)
-console.log(_ts())
+logger.info(`EDData Collector v${Package.version} starting`)
 
 // Initialize default value for env vars before other imports
-console.log('Configuring environment …')
+logger.info('Configuring environment …')
 const {
   EDDN_SERVER,
   EDDN_IDLE_TIMEOUT_MS,
@@ -63,6 +41,9 @@ const zlib = require('zlib')
 const cron = require('node-cron')
 const Koa = require('koa')
 const KoaRouter = require('@koa/router')
+const helmet = require('koa-helmet')
+const { LRUCache } = require('lru-cache')
+const { RateLimiterMemory } = require('rate-limiter-flexible')
 
 console.log('Ensuring required directories exist …')
 const requiredDirectories = [EDDATA_DATA_DIR, EDDATA_CACHE_DIR, EDDATA_BACKUP_DIR, EDDATA_DOWNLOADS_DIR]
@@ -90,9 +71,10 @@ const journalEvent = require('./lib/event-handlers/journal-event')
 const { closeAllDatabaseConnections } = require('./lib/db')
 
 const startTime = performance.now()
-const messageCache = new Set() // Duplicate detection cache
-const MESSAGE_CACHE_MAX_SIZE = 50000
-const MESSAGE_CACHE_CLEANUP_SIZE = 25000
+const messageCache = new LRUCache({
+  max: 50000,
+  ttl: 1000 * 60 * 10 // 10 minutes
+})
 const MESSAGE_BUFFER_DRAIN_BATCH = 50
 let messageCount = 0
 
@@ -100,8 +82,10 @@ let messageCount = 0
 let maintenanceRunning = false
 let maintenanceStartTime = null
 let statsRunning = false
-let lastStatsTriggerTime = 0
-const STATS_REFRESH_COOLDOWN_MS = 60 * 1000
+
+// Standard rate limiters via rate-limiter-flexible
+const globalRateLimiter = new RateLimiterMemory({ points: 60, duration: 60 })
+const refreshStatsRateLimiter = new RateLimiterMemory({ points: 1, duration: 60 })
 
 // EDDN connection tracking
 let eddnConnected = false
@@ -183,8 +167,7 @@ function triggerStatsGeneration (source = 'scheduled') {
   }
 
   statsRunning = true
-  lastStatsTriggerTime = Date.now()
-  console.log(`Starting ${source} stats generation...`)
+  logger.info(`Starting ${source} stats generation...`)
 
   runNpmScript('stats')
     .then(() => {
@@ -265,14 +248,27 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
   const app = new Koa()
   const router = new KoaRouter()
 
-  // Security headers & default cache headers
+  // Security headers via koa-helmet & default cache headers
+  app.use(helmet())
   app.use((ctx, next) => {
     ctx.set('Cache-Control', EDDATA_COLLECTOR_DEFAULT_CACHE_CONTROL)
     ctx.set('EDData-Collector-Version', `${Package.version}`)
-    ctx.set('X-Content-Type-Options', 'nosniff')
-    ctx.set('X-Frame-Options', 'DENY')
-    ctx.set('Referrer-Policy', 'no-referrer')
     return next()
+  })
+
+  // Global IP rate limiting via rate-limiter-flexible (skip /health)
+  app.use(async (ctx, next) => {
+    if (ctx.path !== '/health') {
+      try {
+        await globalRateLimiter.consume(ctx.ip)
+      } catch (rateLimitErr) {
+        ctx.set('Retry-After', String(Math.ceil((rateLimitErr.msBeforeNext || 1000) / 1000)))
+        ctx.status = 429
+        ctx.body = { status: 'rate_limited', message: 'Too many requests' }
+        return
+      }
+    }
+    await next()
   })
 
   // CORS middleware - allow configured origins (default: https://eddata.app)
@@ -296,8 +292,8 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
   // API Routes
   router.get('/', (ctx) => { ctx.body = printStats() })
 
-  // Trigger stats regeneration manually (protected by EDDATA_ADMIN_TOKEN + in-flight lock + cooldown)
-  router.post('/refresh-stats', (ctx) => {
+  // Trigger stats regeneration manually (protected by EDDATA_ADMIN_TOKEN + in-flight lock + rate-limiter-flexible)
+  router.post('/refresh-stats', async (ctx) => {
     ctx.set('Cache-Control', 'no-store')
 
     if (!EDDATA_ADMIN_TOKEN) {
@@ -327,9 +323,10 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
       return
     }
 
-    const elapsedSinceLast = Date.now() - lastStatsTriggerTime
-    if (elapsedSinceLast < STATS_REFRESH_COOLDOWN_MS) {
-      const retryAfterSeconds = Math.ceil((STATS_REFRESH_COOLDOWN_MS - elapsedSinceLast) / 1000)
+    try {
+      await refreshStatsRateLimiter.consume('refresh-stats')
+    } catch (rateLimitErr) {
+      const retryAfterSeconds = Math.ceil((rateLimitErr.msBeforeNext || 60000) / 1000)
       ctx.set('Retry-After', String(retryAfterSeconds))
       ctx.status = 429
       ctx.body = {
@@ -513,20 +510,12 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
       const gameMajorVersion = Number(payload?.header?.gameversion?.split('.')?.[0] ?? 0)
       if (gameMajorVersion < 4 && !payload?.header?.gameversion?.startsWith('CAPI-Live-')) { return }
 
-      // Deduplicate by content hash so distinct messages sharing the same timestamp are never dropped
+      // Deduplicate via LRUCache (automatic eviction + TTL)
       const cacheKey = crypto.createHash('sha1').update(chunk).digest('hex')
       if (messageCache.has(cacheKey)) {
         return
       }
-      messageCache.add(cacheKey)
-
-      if (messageCache.size > MESSAGE_CACHE_MAX_SIZE) {
-        const iterator = messageCache.values()
-        for (let i = 0; i < MESSAGE_CACHE_CLEANUP_SIZE; i++) {
-          messageCache.delete(iterator.next().value)
-        }
-        console.log(`Cache cleanup: reduced from ${MESSAGE_CACHE_MAX_SIZE} to ${messageCache.size} entries`)
-      }
+      messageCache.set(cacheKey, true)
 
       messageCount++
       if (messageCount % 1000 === 0) {
