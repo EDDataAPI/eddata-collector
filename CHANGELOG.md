@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (1.7.0)
+- Added EDDN `shipyard/2` (`lib/event-handlers/shipyard-event.js`) and `outfitting/2` (`lib/event-handlers/outfitting-event.js`) ingestion into `stations.db` (`shipyard` and `outfitting` tables with `NOCASE` indexes) and Prometheus schema labels.
+
 ### Added (1.6.0)
 - Added planetary ring & mining hotspot ingestion into `locations.db` (`rings` and `ring_hotspots` tables with composite/coordinate indexes):
   - `lib/event-handlers/journal-event/scan-event.js` ingests `Scan` events exclusively for ringed bodies (ring class, reserve level, radii, mass, distance to arrival) to keep disk and RAM usage minimal.

@@ -69,6 +69,8 @@ const navRouteEvent = require('./lib/event-handlers/navroute-event')
 const approachSettlementEvent = require('./lib/event-handlers/approach-settlement-event')
 const journalEvent = require('./lib/event-handlers/journal-event')
 const saaSignalsEvent = require('./lib/event-handlers/journal-event/saa-signals-event')
+const shipyardEvent = require('./lib/event-handlers/shipyard-event')
+const outfittingEvent = require('./lib/event-handlers/outfitting-event')
 const { closeAllDatabaseConnections } = require('./lib/db')
 const metrics = require('./lib/metrics')
 
@@ -582,6 +584,12 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
             break
           case 'https://eddn.edcd.io/schemas/fssbodysignals/1':
             saaSignalsEvent(payload)
+            break
+          case 'https://eddn.edcd.io/schemas/shipyard/2':
+            shipyardEvent(payload)
+            break
+          case 'https://eddn.edcd.io/schemas/outfitting/2':
+            outfittingEvent(payload)
             break
         }
       } catch (handlerError) {
