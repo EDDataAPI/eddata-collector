@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (1.4.1)
+- Explicitly cleared `powerplayState`, `controllingPower`, and `powers` to `NULL` in `fsdjump-event.js` and `location-event.js` when newer EDDN `FSDJump`/`Location` events omit them.
+
 ### Added (1.4.0)
 - Added Powerplay columns (`powerplayState`, `controllingPower`, `powers`) to `systems.db` with automatic schema migration and ingestion from EDDN `journal/1` `FSDJump` & `Location` events.
 - Resolved unambiguous `message.systemName` lookups against `systems.db` in `commodity-event.js` to populate missing station coordinates and update Fleet Carrier locations when markets move systems.
