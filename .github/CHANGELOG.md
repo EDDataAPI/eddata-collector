@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Switched default domain configuration to `eddata.app` (`collector.eddata.app`, `downloads.eddata.app`).
 - Migrated `Dockerfile` to multi-stage Debian 13 (`node:26-trixie-slim`) without compilers or dev headers in the final production image.
 - Updated GitHub Actions workflows to Node.js 26 and latest action major versions (`actions/checkout@v7`, `actions/setup-node@v7`, `docker/*@v4/@v6/@v7`, `github/codeql-action/upload-sarif@v4`).
+- Upgraded `better-sqlite3` to `^13.2.0` for full Node.js 26 compatibility.
 - Tuned per-database SQLite cache and `mmap_size` budgets in `lib/db/index.js` to prevent RAM over-allocation across 4 databases.
 - Wrapped bulk writes in `commodity-event.js` and `navroute-event.js` in SQLite transactions for significantly lower WAL I/O.
 - Moved database snapshot storage into `EDDATA_DATA_DIR/.snapshots` so snapshots stay inside the persistent Docker volume.
