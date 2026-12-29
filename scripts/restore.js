@@ -40,7 +40,7 @@ const {
 function restoreDatabaseFromBackup (dbToRestoreFrom, dbToRestoreTo) {
   // Delete existing files in target location
   fs.rmSync(dbToRestoreTo, { force: true })
-  fs.rmSync(`${dbToRestoreTo}-journal}`, { force: true })
+  fs.rmSync(`${dbToRestoreTo}-journal`, { force: true })
   fs.rmSync(`${dbToRestoreTo}-shm`, { force: true })
   fs.rmSync(`${dbToRestoreTo}-wal`, { force: true })
 

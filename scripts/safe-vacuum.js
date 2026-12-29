@@ -53,23 +53,23 @@ const startTime = Date.now()
 
 try {
   db.exec('VACUUM')
-  
+
   const duration = Math.round((Date.now() - startTime) / 1000)
   console.log()
   console.log(`✅ VACUUM completed in ${duration} seconds (${Math.round(duration / 60)} minutes)`)
-  
+
   // Restore original cache size
   console.log(`Restoring cache_size to ${originalCacheSize}...`)
   db.pragma(`cache_size = ${originalCacheSize}`)
-  
+
   db.close()
-  
+
   // Check new size
   const statsAfter = fs.statSync(TRADE_DB_PATH)
   const newSizeMB = (statsAfter.size / 1024 / 1024).toFixed(2)
   const savedMB = (sizeMB - newSizeMB).toFixed(2)
   const savedPercent = ((savedMB / sizeMB) * 100).toFixed(1)
-  
+
   console.log()
   console.log('Size reduction:')
   console.log(`  Before: ${sizeMB} MB`)

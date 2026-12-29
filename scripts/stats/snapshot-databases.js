@@ -1,17 +1,17 @@
 const path = require('node:path')
 const fs = require('node:fs')
 const { systemsDb, locationsDb, stationsDb, tradeDb } = require('../../lib/db')
-const { SKIP_TRADE_DB_SNAPSHOTS } = require('../../lib/consts')
+const { EDDATA_DATA_DIR, SKIP_TRADE_DB_SNAPSHOTS } = require('../../lib/consts')
 
 /**
  * Creates read-only snapshots of all databases for stats generation
  * Uses SQLite's VACUUM INTO for fast, consistent copies without blocking production
  *
- * Snapshots are stored in ./data/.snapshots/ and refreshed hourly
+ * Snapshots are stored inside EDDATA_DATA_DIR/.snapshots/ (persisted volume)
  * Stats generation runs against snapshots instead of live databases
  */
 
-const SNAPSHOT_DIR = path.join(__dirname, '../../data/.snapshots')
+const SNAPSHOT_DIR = path.join(EDDATA_DATA_DIR, '.snapshots')
 const SNAPSHOT_AGE_LIMIT = 6 * 60 * 60 * 1000 // 6 hours in milliseconds (reduced DB lock frequency)
 
 const databases = [
@@ -29,6 +29,8 @@ function areSnapshotsFresh () {
   if (!fs.existsSync(SNAPSHOT_DIR)) return false
 
   for (const { name } of databases) {
+    if (name === 'trade.db' && SKIP_TRADE_DB_SNAPSHOTS) continue
+
     const snapshotPath = path.join(SNAPSHOT_DIR, name)
     if (!fs.existsSync(snapshotPath)) return false
 
@@ -77,7 +79,7 @@ function createSnapshots () {
     try {
       console.log(`  Snapshotting ${name}...`)
       const startTime = performance.now()
-      db.exec(`VACUUM INTO '${snapshotPath}'`)
+      db.prepare('VACUUM INTO ?').run(snapshotPath)
       const duration = Math.round(performance.now() - startTime)
 
       const stats = fs.statSync(snapshotPath)

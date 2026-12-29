@@ -24,7 +24,7 @@ const { createSnapshots, areSnapshotsFresh, getSnapshotPaths } = require('./snap
   const systemsDb = new SqliteDatabase(paths.systemsDb, { readonly: true })
   const locationsDb = new SqliteDatabase(paths.locationsDb, { readonly: true })
   const stationsDb = new SqliteDatabase(paths.stationsDb, { readonly: true })
-  
+
   // Only open trade.db snapshot if it exists (may be skipped on memory-constrained servers)
   const tradeDbExists = !SKIP_TRADE_DB_SNAPSHOTS && fs.existsSync(paths.tradeDb)
   const tradeDb = tradeDbExists ? new SqliteDatabase(paths.tradeDb, { readonly: true }) : null

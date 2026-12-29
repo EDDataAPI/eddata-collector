@@ -25,13 +25,14 @@ console.timeEnd('Optimize locationsDb')
 console.time('Optimize stationsDb')
 
 // Purge data for Rescue Ships that have not been confirmed as active recently
-stationsDb.exec(`
-  DELETE FROM stations WHERE stations.stationType = 'MegaShip' AND stations.stationName LIKE 'Rescue Ship - %' AND updatedAt <= '${getISOTimestamp(`-${RESCUE_SHIP_MAX_AGE_DAYS}`)}'
-`)
+stationsDb.prepare(`
+  DELETE FROM stations WHERE stations.stationType = 'MegaShip' AND stations.stationName LIKE 'Rescue Ship - %' AND updatedAt <= @cutoff
+`).run({ cutoff: getISOTimestamp(-RESCUE_SHIP_MAX_AGE_DAYS) })
+
 // Purge data for Fleet Carriers that have not been confirmed as active recently
-stationsDb.exec(`
-  DELETE FROM stations WHERE stations.stationType = 'FleetCarrier' AND updatedAt <= '${getISOTimestamp(`-${FLEET_CARRIER_MAX_AGE_DAYS}`)}'
-`)
+stationsDb.prepare(`
+  DELETE FROM stations WHERE stations.stationType = 'FleetCarrier' AND updatedAt <= @cutoff
+`).run({ cutoff: getISOTimestamp(-FLEET_CARRIER_MAX_AGE_DAYS) })
 // Purge GameplayPOI stations. These are the type given to non-dockable
 // installations - once constucted they are no longer valid markets/stations.
 stationsDb.exec(`
@@ -49,11 +50,9 @@ console.timeEnd('Optimize stationsDb')
 console.time('Optimize tradeDb')
 
 // Delete commodity data older than TRADE_DATA_MAX_AGE_DAYS from the trade db.
-// Due to limited resources on the cheap Virtual Private Server hosting data
-// more than a year out of data doesn't seem worth the impact on performance.
-tradeDb.exec(`
-  DELETE FROM commodities WHERE updatedAt <= '${getISOTimestamp(`-${TRADE_DATA_MAX_AGE_DAYS}`)}'
-`)
+tradeDb.prepare(`
+  DELETE FROM commodities WHERE updatedAt <= @cutoff
+`).run({ cutoff: getISOTimestamp(-TRADE_DATA_MAX_AGE_DAYS) })
 
 // TODO The trade database specifically should be vacuumed periodically to
 // allow it to shrink in size as old data is deleted

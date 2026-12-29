@@ -1,10 +1,25 @@
 // Initialize databases to ensure tables and migrations are run before stats generation
 const { systemsDb, locationsDb, stationsDb, tradeDb } = require('../lib/db') // eslint-disable-line no-unused-vars
 // const { getISOTimestamp } = require('../lib/utils/dates')
-const { execSync } = require('child_process')
+const { spawn } = require('child_process')
 const fs = require('fs')
 const path = require('path')
 const { EDDATA_STATIONS_DB, EDDATA_SYSTEMS_DB, EDDATA_TRADE_DB, EDDATA_CACHE_DIR, SKIP_STARTUP_MAINTENANCE, SKIP_INTEGRITY_CHECKS } = require('../lib/consts')
+
+function runNpmScriptAsync (scriptName) {
+  return new Promise((resolve, reject) => {
+    const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm'
+    const child = spawn(npmCmd, ['run', scriptName], {
+      stdio: 'inherit',
+      shell: false
+    })
+    child.on('error', reject)
+    child.on('close', (code) => {
+      if (code === 0) resolve()
+      else reject(new Error(`npm run ${scriptName} exited with code ${code}`))
+    })
+  })
+}
 
 // The purpose of this is to be a place for any logic that needs to run at
 // startup, before the service goes back online. It is not a script in the
@@ -85,13 +100,10 @@ module.exports = async () => {
       console.log('Generating database statistics and cache...')
       console.log(`  Cache exists: ${cacheExists}, Snapshots fresh: ${snapshotsFresh}`)
       try {
-        execSync('npm run stats', { stdio: 'inherit' })
+        await runNpmScriptAsync('stats')
         console.log('Database statistics and cache generated successfully')
       } catch (error) {
         console.error('Failed to generate database statistics:', error.message)
-        console.error('Full error:', error)
-        if (error.stderr) console.error('STDERR:', error.stderr.toString())
-        if (error.stdout) console.error('STDOUT:', error.stdout.toString())
       }
     } else {
       console.log('✓ Skipping stats generation - cache and snapshots are still fresh')
@@ -105,12 +117,22 @@ module.exports = async () => {
       fs.mkdirSync(EDDATA_CACHE_DIR, { recursive: true })
     }
 
-    // Create empty cache files to prevent API errors
+    // Create empty cache files matching the production schema to prevent API errors
     const emptyCacheFiles = [
       { name: 'commodities.json', data: { commodities: [], timestamp: new Date().toISOString() } },
-      { name: 'database-stats.json', data: { systems: { total: 0 }, locations: { total: 0, stations: 0, carriers: 0 }, trade: { markets: 0, orders: 0, uniqueCommodities: 0 }, timestamp: new Date().toISOString() } },
-      { name: 'commodity-ticker.json', data: { ticker: [], timestamp: new Date().toISOString() } },
-      { name: 'galnet-news.json', data: { articles: [], timestamp: new Date().toISOString() } }
+      {
+        name: 'database-stats.json',
+        data: {
+          systems: 0,
+          pointsOfInterest: 0,
+          stations: { stations: 0, carriers: 0, updatedInLast24Hours: 0 },
+          trade: { markets: 0, orders: 0, updatedInLast24Hours: 0, uniqueCommodities: 0 },
+          updatedInLast24Hours: 0,
+          timestamp: new Date().toISOString()
+        }
+      },
+      { name: 'commodity-ticker.json', data: { hotTrades: [], highValue: [], mostActive: [], timestamp: new Date().toISOString() } },
+      { name: 'galnet-news.json', data: [] }
     ]
 
     for (const file of emptyCacheFiles) {
@@ -123,7 +145,7 @@ module.exports = async () => {
 
     // Run galnet-news to fetch real data (doesn't require database)
     try {
-      execSync('npm run stats:galnet', { stdio: 'inherit' })
+      await runNpmScriptAsync('stats:galnet')
     } catch (error) {
       console.error('Failed to fetch GalNet news:', error.message)
     }

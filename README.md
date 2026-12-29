@@ -2,7 +2,7 @@
 
 [![Docker Build and Deploy](https://github.com/EDDataAPI/eddata-collector/actions/workflows/docker-build-deploy.yml/badge.svg)](https://github.com/EDDataAPI/eddata-collector/actions/workflows/docker-build-deploy.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
-[![Node.js Version](https://img.shields.io/badge/Node.js-24.11.0-green.svg)](https://nodejs.org/)
+[![Node.js Version](https://img.shields.io/badge/Node.js-26-green.svg)](https://nodejs.org/)
 [![Docker Image](https://img.shields.io/badge/Docker-ghcr.io%2Feddataapi%2Feddata--collector-blue)](https://github.com/EDDataAPI/eddata-collector/pkgs/container/eddata-collector)
 
 ## 🚀 About This Software
@@ -34,7 +34,7 @@ The EDData Collector gathers data submitted to the [Elite Dangerous Data Network
 
 ### 📋 System Requirements
 
-- **Node.js v24.11.0 or higher** (recommended: v24.x LTS)
+- **Node.js v26** (minimum `>=24.0.0`)
 - **Docker** and **Docker Compose** (for container deployment)
 - **Internet connection** for EDDN connectivity
 - **Sufficient disk space** for databases (several GB)
@@ -119,9 +119,13 @@ docker build -t eddata-collector .
 
 The EDData Collector can be configured via environment variables:
 
-#### 🔌 Network & Ports
-- `EDDATA_COLLECTOR_LOCAL_PORT`: Server port (default: 3002)
-- `EDDN_SERVER`: EDDN server URL (default: tcp://eddn.edcd.io:9500)
+#### 🔌 Network, Security & Ports
+- `EDDATA_COLLECTOR_LOCAL_PORT`: Server port (default: `3002`)
+- `EDDATA_DOMAIN`: Base domain (default: `eddata.app`)
+- `EDDATA_ALLOWED_ORIGINS`: Comma-separated CORS allowlist (default: `https://eddata.app,https://www.eddata.app`)
+- `EDDATA_ADMIN_TOKEN`: Bearer / `X-Admin-Token` secret required to enable `POST /refresh-stats`
+- `EDDN_SERVER`: EDDN server URL (default: `tcp://eddn.edcd.io:9500`)
+- `EDDN_IDLE_TIMEOUT_MS`: Watchdog reconnect timeout if no EDDN messages arrive (default: `300000`)
 
 #### 📂 Directories
 - `EDDATA_DATA_DIR`: Data directory (default: ./eddata-data)
@@ -178,11 +182,11 @@ npm run docker:logs
 
 ## 🔄 API Endpoints
 
-The EDData Collector provides several API endpoints:
+The EDData Collector provides the following HTTP endpoints:
 
-- `GET /` - System statistics and health status
-- `GET /health` - Simple health check for load balancers
-- `POST /api/v1/data` - Receive data from EDDN (internal)
+- `GET /` - Plain-text system statistics and runtime metrics
+- `GET /health` - Health check for load balancers (includes EDDN connection state and maintenance status)
+- `POST /refresh-stats` - Trigger manual stats regeneration (requires `Authorization: Bearer <EDDATA_ADMIN_TOKEN>` or `X-Admin-Token` header; rate-limited with 60s cooldown and in-flight lock)
 
 ## 📈 Monitoring
 
@@ -325,7 +329,7 @@ export LOG_LEVEL=debug
 
 ## 🤝 Contributing
 
-Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+Contributions are welcome! See [CONTRIBUTORS.md](CONTRIBUTORS.md) and [CHANGELOG.md](CHANGELOG.md) for details.
 
 ### 📋 Setting Up Development Environment
 

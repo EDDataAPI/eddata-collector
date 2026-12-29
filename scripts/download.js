@@ -11,36 +11,57 @@ const path = require('path')
 const byteSize = require('byte-size')
 const getFileHash = require('../lib/utils/get-file-hash')
 
-const { EDDATA_DATA_DIR } = require('../lib/consts')
+const { EDDATA_DATA_DIR, EDDATA_DOWNLOADS_BASE_URL } = require('../lib/consts')
 const TMP_DOWNLOAD_DIR = path.join(EDDATA_DATA_DIR, 'tmp')
-const BACKUP_DOWNLOAD_MANIFEST = 'https://downloads.eddata.api.com/downloads.json'
+const BACKUP_DOWNLOAD_MANIFEST = `${EDDATA_DOWNLOADS_BASE_URL.replace(/\/+$/, '')}/downloads.json`
+
+function resolveSafePath (baseDir, unsafeName) {
+  const safeName = path.basename(String(unsafeName || ''))
+  if (!safeName || safeName === '.' || safeName === '..') {
+    throw new Error(`Invalid file name in manifest: ${unsafeName}`)
+  }
+  const resolvedBase = path.resolve(baseDir)
+  const resolvedTarget = path.resolve(resolvedBase, safeName)
+  if (!resolvedTarget.startsWith(resolvedBase + path.sep)) {
+    throw new Error(`Path traversal detected for file: ${unsafeName}`)
+  }
+  return resolvedTarget
+}
 
 async function download (url, pathToDestination) {
   if (fs.existsSync(pathToDestination)) await rm(pathToDestination)
   const res = await fetch(url)
+  if (!res.ok) {
+    throw new Error(`Failed to download ${url}: HTTP ${res.status} ${res.statusText}`)
+  }
   const fileStream = fs.createWriteStream(pathToDestination, { flags: 'wx' })
   await finished(Readable.fromWeb(res.body).pipe(fileStream))
 }
 
 function syncToDataDir (copyFrom, copyTo) {
   fs.rmSync(copyTo, { force: true })
-  fs.rmSync(`${copyTo}-journal}`, { force: true })
+  fs.rmSync(`${copyTo}-journal`, { force: true })
   fs.rmSync(`${copyTo}-shm`, { force: true })
   fs.rmSync(`${copyTo}-wal`, { force: true })
   fs.renameSync(copyFrom, copyTo)
 }
 
-(async () => {
-  if (!fs.existsSync(EDDATA_DATA_DIR)) await mkdir(EDDATA_DATA_DIR)
-  if (!fs.existsSync(TMP_DOWNLOAD_DIR)) await mkdir(TMP_DOWNLOAD_DIR)
+;(async () => {
+  if (!fs.existsSync(EDDATA_DATA_DIR)) await mkdir(EDDATA_DATA_DIR, { recursive: true })
+  if (!fs.existsSync(TMP_DOWNLOAD_DIR)) await mkdir(TMP_DOWNLOAD_DIR, { recursive: true })
+
   const res = await fetch(BACKUP_DOWNLOAD_MANIFEST)
+  if (!res.ok) {
+    throw new Error(`Failed to fetch manifest ${BACKUP_DOWNLOAD_MANIFEST}: HTTP ${res.status} ${res.statusText}`)
+  }
   const files = await res.json()
 
   for (const f in files) {
     const file = files[f]
 
-    const pathToDownload = path.resolve(TMP_DOWNLOAD_DIR, path.basename(file.url))
-    const pathToUncompressedFile = path.resolve(TMP_DOWNLOAD_DIR, file.name)
+    const pathToDownload = resolveSafePath(TMP_DOWNLOAD_DIR, path.basename(file.url))
+    const pathToUncompressedFile = resolveSafePath(TMP_DOWNLOAD_DIR, file.name)
+    const pathToFinalTarget = resolveSafePath(EDDATA_DATA_DIR, file.name)
 
     console.log(`Downloading ${file.url} (${(byteSize(file.size))}) …`)
     console.time(`Downloaded ${path.basename(file.url)}`)
@@ -66,8 +87,8 @@ function syncToDataDir (copyFrom, copyTo) {
     console.log(`Uncompressed file size is ${(byteSize(Number(stats.size)))}`)
     console.timeEnd(`Uncompressed ${path.basename(file.url)}`)
 
-    console.time(`Saved ${file.name} to ${EDDATA_DATA_DIR}`)
-    syncToDataDir(pathToUncompressedFile, path.resolve(EDDATA_DATA_DIR, file.name))
-    console.timeEnd(`Saved ${file.name} to ${EDDATA_DATA_DIR}`)
+    console.time(`Saved ${path.basename(pathToFinalTarget)} to ${EDDATA_DATA_DIR}`)
+    syncToDataDir(pathToUncompressedFile, pathToFinalTarget)
+    console.timeEnd(`Saved ${path.basename(pathToFinalTarget)} to ${EDDATA_DATA_DIR}`)
   }
 })()

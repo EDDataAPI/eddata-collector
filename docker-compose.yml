@@ -5,63 +5,45 @@ services:
       dockerfile: Dockerfile
       target: production
     image: ghcr.io/eddataapi/eddata-collector:latest
-    # Let Dokploy manage container naming
-    # container_name: eddata-collector
     restart: unless-stopped
-    # Ports automatically managed by Dokploy
     ports:
       - "${EDDATA_COLLECTOR_PORT:-3002}:3002"
     volumes:
-      # Persist data directories
       - eddata-data:/app/eddata-data
       - eddata-backup:/app/eddata-backup
       - eddata-downloads:/app/eddata-downloads
-      # Optional: mount config file
-      - ./eddata.config:/app/eddata.config:ro
-      # Log persistence
       - eddata-logs:/app/logs
     environment:
       - NODE_ENV=production
       - EDDATA_COLLECTOR_LOCAL_PORT=3002
       - EDDN_SERVER=${EDDN_SERVER:-tcp://eddn.edcd.io:9500}
-      - EDDATA_DOMAIN=${EDDATA_DOMAIN:-eddata.api.com}
-      - EDDATA_DOWNLOADS_BASE_URL=${EDDATA_DOWNLOADS_BASE_URL}
+      - EDDN_IDLE_TIMEOUT_MS=${EDDN_IDLE_TIMEOUT_MS:-300000}
+      - EDDATA_DOMAIN=${EDDATA_DOMAIN:-eddata.app}
+      - EDDATA_ALLOWED_ORIGINS=${EDDATA_ALLOWED_ORIGINS:-https://eddata.app,https://www.eddata.app}
+      - EDDATA_ADMIN_TOKEN=${EDDATA_ADMIN_TOKEN:-}
+      - EDDATA_DOWNLOADS_BASE_URL=${EDDATA_DOWNLOADS_BASE_URL:-https://downloads.eddata.app}
       - EDDATA_DATA_DIR=/app/eddata-data
       - EDDATA_CACHE_DIR=/app/eddata-data/cache
       - EDDATA_BACKUP_DIR=/app/eddata-backup
       - EDDATA_DOWNLOADS_DIR=/app/eddata-downloads
-      # Database settings
+      # Database paths
       - EDDATA_SYSTEMS_DB=/app/eddata-data/systems.db
       - EDDATA_LOCATIONS_DB=/app/eddata-data/locations.db
       - EDDATA_STATIONS_DB=/app/eddata-data/stations.db
       - EDDATA_TRADE_DB=/app/eddata-data/trade.db
-      # Maintenance settings
-      - MAINTENANCE_DAY_OF_WEEK=${MAINTENANCE_DAY_OF_WEEK:-0}
-      - MAINTENANCE_WINDOW_START_HOUR=${MAINTENANCE_WINDOW_START_HOUR:-2}
-      - MAINTENANCE_WINDOW_END_HOUR=${MAINTENANCE_WINDOW_END_HOUR:-6}
-      # Performance: Skip startup maintenance for faster restarts (default: true)
-      # Snapshots and stats take 10-20 minutes with large DBs - better to run via cron
+      # Maintenance window (UTC)
+      - MAINTENANCE_DAY_OF_WEEK=${MAINTENANCE_DAY_OF_WEEK:-4}
+      - MAINTENANCE_WINDOW_START_HOUR=${MAINTENANCE_WINDOW_START_HOUR:-7}
+      - MAINTENANCE_WINDOW_END_HOUR=${MAINTENANCE_WINDOW_END_HOUR:-9}
+      # Performance flags
       - SKIP_STARTUP_MAINTENANCE=${SKIP_STARTUP_MAINTENANCE:-false}
-      # Performance: Skip slow regional commodity reports (Core Systems, Colonia)
-      # These take 5-10 minutes and are rarely used - skip them to speed up stats by 80%
       - SKIP_REGIONAL_COMMODITY_REPORTS=${SKIP_REGIONAL_COMMODITY_REPORTS:-false}
-      # Performance: Skip expensive index creation on startup (first run only)
-      # New indexes are created in background - prevents 5-10 min startup delay
       - SKIP_EXPENSIVE_INDEXES=${SKIP_EXPENSIVE_INDEXES:-false}
-      # Performance: Skip database integrity checks on startup
-      # Only needed after crashes/corruption - saves 2-5 minutes for large DBs
       - SKIP_INTEGRITY_CHECKS=${SKIP_INTEGRITY_CHECKS:-true}
-      # Performance: Skip trade.db snapshots to prevent OOM kills
-      # trade.db is 7GB+ and requires significant RAM for snapshotting
-      # Set to 'true' on servers with <16GB RAM (default: false for 12GB server)
       - SKIP_TRADE_DB_SNAPSHOTS=${SKIP_TRADE_DB_SNAPSHOTS:-false}
-      # Performance optimizations
-      - NODE_OPTIONS=--max-old-space-size=6144
+      # Runtime tuning
+      - NODE_OPTIONS=--max-old-space-size=4096
       - UV_THREADPOOL_SIZE=16
-      # SQLite optimization: 3GB cache for ~5GB database (server has 12GB RAM total)
-      # Memory distribution: 2.5GB Node.js + 3GB SQLite + 3GB OS Cache + 1GB overhead
-      # Database cleaned: 7.5GB → 5GB after 30-day retention cleanup + VACUUM
-    # Resource limits for production deployment (server has 12GB RAM total)
     deploy:
       resources:
         limits:
@@ -69,24 +51,21 @@ services:
           memory: 10G
         reservations:
           cpus: '1.0'
-          memory: 3G
+          memory: 2G
     healthcheck:
-      test: ["CMD", "node", "-e", "const http = require('http'); const options = { hostname: 'localhost', port: 3002, path: '/health', timeout: 5000 }; const req = http.request(options, (res) => { process.exit(res.statusCode === 200 ? 0 : 1); }); req.on('error', () => process.exit(1)); req.on('timeout', () => process.exit(1)); req.end();"]
+      test: ["CMD", "node", "-e", "const http = require('http'); const options = { hostname: '127.0.0.1', port: 3002, path: '/health', timeout: 5000 }; const req = http.request(options, (res) => { process.exit(res.statusCode === 200 ? 0 : 1); }); req.on('error', () => process.exit(1)); req.on('timeout', () => { req.destroy(); process.exit(1); }); req.end();"]
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 900s  # 15 minutes for large DB integrity checks (10 min) + buffer
+      start_period: 120s
     logging:
       driver: "json-file"
       options:
         max-size: "10m"
         max-file: "3"
-    # Remove custom network - let Dokploy manage networking
-    # networks:
-    #   - eddata-network
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.eddata-collector.rule=Host(`collector.eddata.api.com`)"
+      - "traefik.http.routers.eddata-collector.rule=Host(`collector.eddata.app`)"
       - "traefik.http.services.eddata-collector.loadbalancer.server.port=3002"
 
 volumes:
@@ -98,8 +77,3 @@ volumes:
     driver: local
   eddata-logs:
     driver: local
-
-# Remove custom network definition - Dokploy manages this
-# networks:
-#   eddata-network:
-#     driver: bridge

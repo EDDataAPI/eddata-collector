@@ -19,9 +19,14 @@ yarn-error.log*
 *.config
 
 # Data directories (exclude from image, use volumes)
-ardent-data/
-ardent-backup/
-ardent-downloads/
+eddata-data/
+eddata-backup/
+eddata-downloads/
+data/.snapshots/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 
 # Test files
 tests/

@@ -2,8 +2,10 @@
 // Run this to clean up the 7.4GB trade.db immediately
 
 const { tradeDb } = require('../lib/db')
+const { getISOTimestamp } = require('../lib/utils/dates')
 
 const DAYS_TO_KEEP = 30
+const cutoff = getISOTimestamp(-DAYS_TO_KEEP)
 
 console.log('========================================')
 console.log('Trade Data Cleanup Script')
@@ -14,16 +16,16 @@ console.log('')
 // Check current database size
 console.log('Analyzing current data...')
 const stats = tradeDb.prepare(`
-  SELECT 
+  SELECT
     COUNT(*) as total,
-    COUNT(CASE WHEN updatedAt <= datetime('now', '-${DAYS_TO_KEEP} days') THEN 1 END) as old,
-    COUNT(CASE WHEN updatedAt > datetime('now', '-${DAYS_TO_KEEP} days') THEN 1 END) as current
+    COUNT(CASE WHEN updatedAt <= @cutoff THEN 1 END) as old,
+    COUNT(CASE WHEN updatedAt > @cutoff THEN 1 END) as current
   FROM commodities
-`).get()
+`).get({ cutoff })
 
 console.log(`Total trades: ${stats.total.toLocaleString()}`)
-console.log(`Old trades (>${DAYS_TO_KEEP}d): ${stats.old.toLocaleString()} (${Math.round(stats.old/stats.total*100)}%)`)
-console.log(`Current trades (<${DAYS_TO_KEEP}d): ${stats.current.toLocaleString()} (${Math.round(stats.current/stats.total*100)}%)`)
+console.log(`Old trades (>${DAYS_TO_KEEP}d): ${stats.old.toLocaleString()} (${Math.round(stats.old / stats.total * 100)}%)`)
+console.log(`Current trades (<${DAYS_TO_KEEP}d): ${stats.current.toLocaleString()} (${Math.round(stats.current / stats.total * 100)}%)`)
 console.log('')
 
 if (stats.old === 0) {
@@ -37,8 +39,8 @@ console.log(`Deleting ${stats.old.toLocaleString()} old trades...`)
 console.time('Delete operation')
 
 const result = tradeDb.prepare(`
-  DELETE FROM commodities WHERE updatedAt <= datetime('now', '-${DAYS_TO_KEEP} days')
-`).run()
+  DELETE FROM commodities WHERE updatedAt <= @cutoff
+`).run({ cutoff })
 
 console.timeEnd('Delete operation')
 console.log(`✅ Deleted ${result.changes.toLocaleString()} rows`)

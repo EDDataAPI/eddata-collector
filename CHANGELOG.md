@@ -1,0 +1,57 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- Admin token authentication (`EDDATA_ADMIN_TOKEN`), in-flight execution lock, and 60-second cooldown on `POST /refresh-stats`.
+- Configurable CORS allowlist (`EDDATA_ALLOWED_ORIGINS`, defaulting to `https://eddata.app,https://www.eddata.app`) and HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
+- EDDN ZeroMQ idle watchdog (`EDDN_IDLE_TIMEOUT_MS`) with automatic reconnect and connection status reporting in `GET /health`.
+- Graceful shutdown handler closing HTTP server, ZeroMQ socket, cron tasks, and SQLite connections cleanly on `SIGTERM`/`SIGINT`.
+- `npm run vacuum` (`scripts/safe-vacuum.js`) and `npm run lint:fix` scripts.
+- `.gitattributes` (enforcing LF line endings for `*.sh` and `Dockerfile`), `CONTRIBUTORS.md`, `.github/FUNDING.yml`, and `CHANGELOG.md`.
+
+### Changed
+- Switched default domain configuration to `eddata.app` (`collector.eddata.app`, `downloads.eddata.app`).
+- Migrated `Dockerfile` to multi-stage Debian 13 (`node:26-trixie-slim`) without compilers or dev headers in the final production image.
+- Updated GitHub Actions workflows to Node.js 26 and latest action major versions (`actions/checkout@v7`, `actions/setup-node@v7`, `docker/*@v4/@v6/@v7`, `github/codeql-action/upload-sarif@v4`).
+- Tuned per-database SQLite cache and `mmap_size` budgets in `lib/db/index.js` to prevent RAM over-allocation across 4 databases.
+- Wrapped bulk writes in `commodity-event.js` and `navroute-event.js` in SQLite transactions for significantly lower WAL I/O.
+- Moved database snapshot storage into `EDDATA_DATA_DIR/.snapshots` so snapshots stay inside the persistent Docker volume.
+- Replaced blocking `execSync` in `scripts/startup-maintenance.js` and main-thread `VACUUM` in `index.js` with asynchronous child processes.
+- Removed unused `koa-bodyparser` middleware.
+
+### Fixed
+- Fixed critical `getSystemSector()` argument bug across all 6 call sites (passing `(x, y, z)` coordinates instead of `systemName`).
+- Fixed data loss in `approach-settlement-event.js` where existing station rows were overwritten with `NULL` values instead of updated.
+- Fixed Sol `(0, 0, 0)` coordinate check in `lib/stats/commodity-stats.js` treating `0` as missing coordinates.
+- Fixed operator precedence bug in `maxPriceDelta` calculation in `lib/stats/commodity-stats.js`.
+- Fixed `-journal}` filename typo in `lib/backup.js`, `scripts/restore.js`, and `scripts/download.js`.
+- Fixed `areSnapshotsFresh()` always returning `false` when `SKIP_TRADE_DB_SNAPSHOTS=true`.
+- Fixed `lib/consts.js` ignoring `EDDATA_*_DB` and `MAINTENANCE_*` environment variables.
+- Fixed missing null/array guards in EDDN event handlers and missing `try/catch` around `JSON.parse` in `zlib.inflate` callback.
+- Fixed message deduplication cache key collisions by hashing message content instead of `schema + timestamp`.
+- Fixed `scripts/stats/galnet-news.js` missing HTTP timeout and overwriting valid cached articles on transient API failures.
+- Fixed EDSM API timeout handler not destroying timed-out sockets.
+- Fixed `.dockerignore` excluding legacy `ardent-*` folders instead of `eddata-*` and `data/.snapshots/`.
+- Fixed column name mismatches (`controllingFaction`, `interstellarFactors`) in `scripts/seed/stations-edsm.js`.
+- Fixed `--mode=update` and `--mode=append` behavior and SQL identifier quoting in `scripts/import-data.js`.
+
+### Security
+- Resolved all 10 `npm audit` vulnerabilities (including Koa host header injection, `path-to-regexp` ReDoS, `qs` DoS, and `cross-spawn` command injection).
+- Protected `POST /refresh-stats` with constant-time token comparison (`crypto.timingSafeEqual`).
+- Eliminated SQL string interpolation in `VACUUM INTO`, `ATTACH DATABASE`, `scripts/optimize.js`, `scripts/cleanup-old-trades.js`, and added identifier validation to `lib/sql-helper.js`.
+- Replaced shell-interpolated `exec` for `vmtouch` with `execFile`.
+- Added path traversal validation and HTTP status checks to `scripts/download.js`.
+
+### Removed
+- Removed Cloudflare R2 upload script (`scripts/upload-to-r2.js`) and setup documentation (`docs/CLOUDFLARE-R2-SETUP.md`).
+
+## [1.0.0] - 2025-11-17
+
+### Added
+- Initial release of EDData Collector with EDDN ZeroMQ ingestion, 4 SQLite databases, snapshot-based stats generation, and Docker deployment support.
