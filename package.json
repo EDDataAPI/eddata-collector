@@ -1,6 +1,6 @@
 {
   "name": "eddata-collector",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Elite Dangerous Data Collector - Collects and processes EDDN data for the EDData API",
   "main": "index.js",
   "scripts": {
@@ -41,7 +41,6 @@
     "better-sqlite3": "^13.2.0",
     "byte-size": "^9.0.2",
     "check-disk-space": "^3.4.0",
-    "cross-env": "^10.1.0",
     "dotenv": "^17.4.2",
     "get-folder-size": "^5.0.0",
     "koa": "^3.3.1",
@@ -53,6 +52,7 @@
     "zeromq": "^6.8.0"
   },
   "devDependencies": {
+    "cross-env": "^10.1.0",
     "standard": "^17.1.2"
   },
   "engines": {

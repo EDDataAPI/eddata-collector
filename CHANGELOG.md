@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (1.4.2)
+- Moved `cross-env` to `devDependencies` and removed obsolete legacy scripts (`scripts/deploy.js`, `scripts/seed/stations-eddb.js`, `scripts/seed/stations-edsm.js`).
+
 ### Fixed (1.4.1)
 - Explicitly cleared `powerplayState`, `controllingPower`, and `powers` to `NULL` in `fsdjump-event.js` and `location-event.js` when newer EDDN `FSDJump`/`Location` events omit them.
 
