@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (1.5.0)
+- Added internal-only Prometheus `/metrics` endpoint (`@prometheus-io/client`, `lib/metrics.js`) exposing default Node.js runtime metrics, EDDN live message counts by schema, EDDN error & connection gauges, SQLite database file sizes (`systems.db`, `locations.db`, `stations.db`, `trade.db`), and live entity counts from `database-stats.json`.
+
 ### Changed (1.4.2)
 - Moved `cross-env` to `devDependencies` and removed obsolete legacy scripts (`scripts/deploy.js`, `scripts/seed/stations-eddb.js`, `scripts/seed/stations-edsm.js`).
 

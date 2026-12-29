@@ -1,6 +1,6 @@
 {
   "name": "eddata-collector",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "description": "Elite Dangerous Data Collector - Collects and processes EDDN data for the EDData API",
   "main": "index.js",
   "scripts": {
@@ -38,6 +38,7 @@
   "homepage": "https://github.com/EDDataAPI/eddata-collector#readme",
   "dependencies": {
     "@koa/router": "^15.7.2",
+    "@prometheus-io/client": "^0.16.1",
     "better-sqlite3": "^13.2.0",
     "byte-size": "^9.0.2",
     "check-disk-space": "^3.4.0",

@@ -69,6 +69,7 @@ const navRouteEvent = require('./lib/event-handlers/navroute-event')
 const approachSettlementEvent = require('./lib/event-handlers/approach-settlement-event')
 const journalEvent = require('./lib/event-handlers/journal-event')
 const { closeAllDatabaseConnections } = require('./lib/db')
+const metrics = require('./lib/metrics')
 
 const startTime = performance.now()
 const messageCache = new LRUCache({
@@ -256,9 +257,9 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
     return next()
   })
 
-  // Global IP rate limiting via rate-limiter-flexible (skip /health)
+  // Global IP rate limiting via rate-limiter-flexible (skip /health and /metrics)
   app.use(async (ctx, next) => {
-    if (ctx.path !== '/health') {
+    if (ctx.path !== '/health' && ctx.path !== '/metrics') {
       try {
         await globalRateLimiter.consume(ctx.ip)
       } catch (rateLimitErr) {
@@ -291,6 +292,20 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
 
   // API Routes
   router.get('/', (ctx) => { ctx.body = printStats() })
+
+  // Internal-only Prometheus metrics endpoint
+  router.get('/metrics', async (ctx) => {
+    if (!metrics.isInternalMetricsRequest(ctx)) {
+      ctx.status = 403
+      ctx.body = { error: 'Forbidden' }
+      return
+    }
+    metrics.eddnConnectedGauge.set(eddnConnected ? 1 : 0)
+    await metrics.refreshFileMetrics()
+    ctx.set('Cache-Control', 'no-store')
+    ctx.type = metrics.register.contentType
+    ctx.body = await metrics.register.metrics()
+  })
 
   // Trigger stats regeneration manually (protected by EDDATA_ADMIN_TOKEN + in-flight lock + rate-limiter-flexible)
   router.post('/refresh-stats', async (ctx) => {
@@ -493,13 +508,17 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
 
     zlib.inflate(message, (error, chunk) => {
       clearTimeout(timeoutId)
-      if (error) return console.error('zlib inflate error:', error.message)
+      if (error) {
+        metrics.eddnErrorsTotal.inc({ type: 'inflate' })
+        return console.error('zlib inflate error:', error.message)
+      }
       if (controller.signal.aborted) return
 
       let payload
       try {
         payload = JSON.parse(chunk.toString('utf8'))
       } catch (parseError) {
+        metrics.eddnErrorsTotal.inc({ type: 'json_parse' })
         console.error('Failed to parse EDDN JSON payload:', parseError.message)
         return
       }
@@ -543,6 +562,7 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
       }
 
       try {
+        metrics.eddnMessagesTotal.inc({ schema: metrics.normalizeSchemaLabel(schema) })
         switch (schema) {
           case 'https://eddn.edcd.io/schemas/commodity/3':
             commodityEvent(payload)
@@ -561,6 +581,7 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
             break
         }
       } catch (handlerError) {
+        metrics.eddnErrorsTotal.inc({ type: 'handler' })
         console.error(`Error handling ${schema}:`, handlerError.message)
       }
     })
