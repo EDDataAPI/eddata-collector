@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (1.3.0)
+- Added `CarrierJump` event handler (`lib/event-handlers/journal-event/carrierjump-event.js`) aligned with EDDN `journal/1` to keep Fleet Carrier system coordinates up to date on jump.
+- Persisted `carrierDockingAccess`, `prohibited`, and `stationType` from EDDN `commodity/3` (EDDN PR `#220`/`#221`) on both new and existing stations in `commodity-event.js`.
+
+### Fixed (1.3.0)
+- Fixed case-sensitivity bug in `docked-event.js` (`techBroker` → lowercase `techbroker`) so Technology Broker stations are properly indexed.
+- Fixed `undefined` `maxLandingPadSize` bind crash in `docked-event.js` that silently dropped `Docked` events for `OnFootSettlement` and unknown station types.
+- Preserved `prohibited` and `carrierDockingAccess` in `docked-event.js` on existing stations instead of overwriting `commodity/3` metadata with `NULL`.
+- Added strict coordinate and `StarSystem` guards (including `(0, 0, 0)` non-Sol check) in `fsdjump-event.js` and `location-event.js`.
+- Sanitized numeric prices, counts, and empty-string brackets (`""`) in `commodity-event.js` for EDDN `commodity/3` CAPI edge cases.
+
 ### Changed (1.2.0)
 - Replaced custom `console` timestamp monkey-patching with `pino` structured logging (`lib/logger.js`).
 - Replaced manual HTTP security headers with `koa-helmet`.
