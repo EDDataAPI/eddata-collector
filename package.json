@@ -37,15 +37,15 @@
   },
   "homepage": "https://github.com/EDDataAPI/eddata-collector#readme",
   "dependencies": {
-    "@koa/router": "^15.2.0",
+    "@koa/router": "^15.7.2",
     "better-sqlite3": "^13.2.0",
-    "byte-size": "^9.0.1",
+    "byte-size": "^9.0.2",
     "check-disk-space": "^3.4.0",
     "cross-env": "^10.1.0",
-    "dotenv": "^17.2.3",
+    "dotenv": "^17.4.2",
     "koa": "^3.3.1",
-    "node-cron": "^4.2.1",
-    "zeromq": "^6.5.0"
+    "node-cron": "^4.7.0",
+    "zeromq": "^6.8.0"
   },
   "devDependencies": {
     "standard": "^17.1.2"

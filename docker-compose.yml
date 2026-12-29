@@ -41,17 +41,17 @@ services:
       - SKIP_EXPENSIVE_INDEXES=${SKIP_EXPENSIVE_INDEXES:-false}
       - SKIP_INTEGRITY_CHECKS=${SKIP_INTEGRITY_CHECKS:-true}
       - SKIP_TRADE_DB_SNAPSHOTS=${SKIP_TRADE_DB_SNAPSHOTS:-false}
-      # Runtime tuning
-      - NODE_OPTIONS=--max-old-space-size=4096
-      - UV_THREADPOOL_SIZE=16
+      # Runtime tuning (sized for an 8GB RAM server shared with API, Auth & WWW)
+      - NODE_OPTIONS=--max-old-space-size=768
+      - UV_THREADPOOL_SIZE=4
     deploy:
       resources:
         limits:
           cpus: '2.0'
-          memory: 10G
-        reservations:
-          cpus: '1.0'
           memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
     healthcheck:
       test: ["CMD", "node", "-e", "const http = require('http'); const options = { hostname: '127.0.0.1', port: 3002, path: '/health', timeout: 5000 }; const req = http.request(options, (res) => { process.exit(res.statusCode === 200 ? 0 : 1); }); req.on('error', () => process.exit(1)); req.on('timeout', () => { req.destroy(); process.exit(1); }); req.end();"]
       interval: 30s
