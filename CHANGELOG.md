@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (1.4.0)
+- Added Powerplay columns (`powerplayState`, `controllingPower`, `powers`) to `systems.db` with automatic schema migration and ingestion from EDDN `journal/1` `FSDJump` & `Location` events.
+- Resolved unambiguous `message.systemName` lookups against `systems.db` in `commodity-event.js` to populate missing station coordinates and update Fleet Carrier locations when markets move systems.
+
 ### Fixed (1.3.1)
 - Updated `scripts/stats/database-stats.js` to read all 4 live SQLite WAL databases directly in `readonly` mode instead of reusing stale 6-hour snapshots that showed `0` systems/stations/carriers.
 
