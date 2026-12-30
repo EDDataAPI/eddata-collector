@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (1.7.3)
+- Added `powerplayUpdatedAt` (`TEXT`, ISO 8601 UTC) column and automatic schema migration to `systems.db` (`lib/db/systems-db.js`).
+- Updated `FSDJump` and `Location` journal event handlers (`lib/event-handlers/journal-event/fsdjump-event.js`, `location-event.js`) to record `powerplayUpdatedAt` on every message (including messages that confirm unchanged values or clear Powerplay fields) while never overwriting newer Powerplay values with an older message.
+
 ### Fixed (1.7.2)
 - Fixed `hotTrades` SQL query in `scripts/stats/commodity-stats.js` using `ROW_NUMBER() OVER (PARTITION BY commodityName ...)` so the top 20 profitable commodities always populate `/v2/news/commodities` and `https://eddata.app/trading`.
 
