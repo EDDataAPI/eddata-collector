@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (1.7.1)
+- Normalized Frontier's single-`l` `eRingClass_Metalic` journal typo to `Metallic` in `mining-utils.js`.
+
 ### Added (1.7.0)
 - Added EDDN `shipyard/2` (`lib/event-handlers/shipyard-event.js`) and `outfitting/2` (`lib/event-handlers/outfitting-event.js`) ingestion into `stations.db` (`shipyard` and `outfitting` tables with `NOCASE` indexes) and Prometheus schema labels.
 

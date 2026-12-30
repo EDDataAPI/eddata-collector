@@ -1,6 +1,6 @@
 {
   "name": "eddata-collector",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Elite Dangerous Data Collector - Collects and processes EDDN data for the EDData API",
   "main": "index.js",
   "scripts": {
