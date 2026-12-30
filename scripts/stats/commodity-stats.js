@@ -61,25 +61,23 @@ const { EDDATA_CACHE_DIR, EDDATA_TRADE_DB, SKIP_TRADE_DB_SNAPSHOTS } = require('
   // Uses snapshot data to find best current buy/sell opportunities
   // Optimized: Uses subqueries to pre-filter before JOIN to avoid massive cartesian product
   const hotTrades = tradeDb.prepare(`
-    WITH BuyOpportunities AS (
-      SELECT commodityName, marketId, buyPrice, stock, updatedAt
+    WITH BestBuys AS (
+      SELECT commodityName, marketId, buyPrice, stock,
+        ROW_NUMBER() OVER (PARTITION BY commodityName ORDER BY buyPrice ASC) AS rn
       FROM commodities
       WHERE stock > 100
         AND buyPrice > 0
         AND buyPrice < 999999
-      ORDER BY buyPrice ASC
-      LIMIT 1000
     ),
-    SellOpportunities AS (
-      SELECT commodityName, marketId, sellPrice, demand, updatedAt
+    BestSells AS (
+      SELECT commodityName, marketId, sellPrice, demand,
+        ROW_NUMBER() OVER (PARTITION BY commodityName ORDER BY sellPrice DESC) AS rn
       FROM commodities
       WHERE demand > 100
         AND sellPrice > 0
         AND sellPrice < 999999
-      ORDER BY sellPrice DESC
-      LIMIT 1000
     )
-    SELECT 
+    SELECT
       buy.commodityName,
       buy.marketId as buyMarketId,
       buy.buyPrice,
@@ -89,9 +87,11 @@ const { EDDATA_CACHE_DIR, EDDATA_TRADE_DB, SKIP_TRADE_DB_SNAPSHOTS } = require('
       sell.demand,
       (sell.sellPrice - buy.buyPrice) as profit,
       CAST(((sell.sellPrice - buy.buyPrice) * 100.0 / buy.buyPrice) as INT) as profitPercent
-    FROM BuyOpportunities buy
-    JOIN SellOpportunities sell ON buy.commodityName = sell.commodityName
-    WHERE sell.sellPrice > buy.buyPrice
+    FROM BestBuys buy
+    JOIN BestSells sell ON buy.commodityName = sell.commodityName
+    WHERE buy.rn = 1
+      AND sell.rn = 1
+      AND sell.sellPrice > buy.buyPrice
       AND buy.marketId != sell.marketId
     ORDER BY profit DESC
     LIMIT 20

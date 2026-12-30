@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (1.7.2)
+- Fixed `hotTrades` SQL query in `scripts/stats/commodity-stats.js` using `ROW_NUMBER() OVER (PARTITION BY commodityName ...)` so the top 20 profitable commodities always populate `/v2/news/commodities` and `https://eddata.app/trading`.
+
 ### Fixed (1.7.1)
 - Normalized Frontier's single-`l` `eRingClass_Metalic` journal typo to `Metallic` in `mining-utils.js`.
 
