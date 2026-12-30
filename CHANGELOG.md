@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added (1.10.0)
 - Added a dark Elite-Dangerous-styled live HTML telemetry status page (`lib/status-page.js`) served on `GET /` (`https://collector.eddata.app/`) for browser requests (`Accept: text/html`, auto-refreshing every 30s), while keeping `text/plain` backward compatibility for `curl`/scripts and `/?format=text`.
+- Suppressed noisy `npm notice` update banners during Docker builds via `ENV npm_config_update_notifier=false`.
 
 ### Changed (1.9.0) — Node.js 26 Modernization & Full Legacy Cleanup
 - Removed dead `/usr/bin/vmtouch` cache trigger code (`databaseCacheTrigger`), obsolete `scripts/stats/snapshot-databases.js` (`VACUUM INTO` `.snapshots/` copies — stats now read live WAL DBs directly in read-only mode), obsolete `scripts/build-docker.*`, and legacy `--disable-warning=DEP0180` flags.

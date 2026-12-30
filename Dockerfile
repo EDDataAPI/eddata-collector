@@ -2,6 +2,8 @@
 # Keeps compilers and build headers out of the final production image
 FROM node:26-trixie-slim AS builder
 
+ENV npm_config_update_notifier=false
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     make \
