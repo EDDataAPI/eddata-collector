@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (1.8.0) — Unified Batched DB Maintenance & Incremental Vacuum
+- Replaced the three overlapping legacy maintenance scripts (`scripts/optimize.js`, `scripts/safe-vacuum.js`, `scripts/cleanup-old-trades.js`) with a single unified `scripts/maintenance.js` (`npm run maintenance:daily` / `npm run maintenance:weekly`).
+- Switched `trade.db` retention default from 30 days to **15 days** (configurable via `TRADE_DATA_MAX_AGE_DAYS`, aligned with the API's 14-day max query window) and added **10,000-row batched deletes** with periodic passive WAL checkpoints to eliminate WAL spikes and API lock stalls.
+- Added automated **orphan & stale cleanup for `stations.db` (`shipyard` & `outfitting`)** (default 30 days via `OUTFITTING_SHIPYARD_MAX_AGE_DAYS` or missing parent `marketId`) so `stations.db` cannot grow unbounded.
+- Enabled `PRAGMA auto_vacuum = INCREMENTAL` on new `trade.db` / `stations.db` databases (plus `--enable-incremental-vacuum` one-time converter for existing DBs) and replaced the risky Sunday full-`VACUUM` cron with a daily `03:30 UTC` zero-downtime `maintenance:daily` job (`PRAGMA incremental_vacuum` + `wal_checkpoint(TRUNCATE)` + `PRAGMA optimize`).
+
 ### Added (1.7.3)
 - Added `powerplayUpdatedAt` (`TEXT`, ISO 8601 UTC) column and automatic schema migration to `systems.db` (`lib/db/systems-db.js`).
 - Updated `FSDJump` and `Location` journal event handlers (`lib/event-handlers/journal-event/fsdjump-event.js`, `location-event.js`) to record `powerplayUpdatedAt` on every message (including messages that confirm unchanged values or clear Powerplay fields) while never overwriting newer Powerplay values with an older message.

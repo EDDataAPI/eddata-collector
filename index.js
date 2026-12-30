@@ -449,15 +449,39 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
     console.log('Confirmed existing backup log found')
   }
 
+  // Daily gentle batched cleanup & incremental vacuum (03:30 UTC, zero downtime in WAL mode)
+  scheduledTasks.push(cron.schedule('30 3 * * *', async () => {
+    if (maintenanceRunning) {
+      console.log('Skipping daily maintenance: maintenance already running')
+      return
+    }
+    maintenanceRunning = true
+    maintenanceStartTime = Date.now()
+    try {
+      await runNpmScript('maintenance:daily')
+    } catch (error) {
+      console.error('Scheduled daily maintenance failed:', error.message)
+    } finally {
+      maintenanceRunning = false
+      maintenanceStartTime = null
+    }
+  }))
+
   // Weekly maintenance window (aligned with Elite Dangerous Thursday 07:00-09:00 UTC maintenance)
   scheduledTasks.push(cron.schedule(`0 0 ${MAINTENANCE_WINDOW_START_HOUR} * * ${MAINTENANCE_DAY_OF_WEEK}`, async () => {
+    if (maintenanceRunning) {
+      console.log('Skipping weekly maintenance: maintenance already running')
+      return
+    }
+    maintenanceRunning = true
+    maintenanceStartTime = Date.now()
     enableDatabaseWriteLock()
     disableDatabaseCacheTrigger()
 
     try {
-      await runNpmScript('optimize')
+      await runNpmScript('maintenance:weekly')
     } catch (error) {
-      console.error('Scheduled optimize failed:', error.message)
+      console.error('Scheduled weekly maintenance failed:', error.message)
     }
 
     try {
@@ -467,6 +491,8 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
     } finally {
       disableDatabaseWriteLock()
       enableDatabaseCacheTrigger()
+      maintenanceRunning = false
+      maintenanceStartTime = null
     }
 
     runNpmScript('backup:compress')
@@ -481,16 +507,6 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
   // Generate stats hourly (reuses snapshots if still fresh)
   scheduledTasks.push(cron.schedule('0 * * * *', () => {
     triggerStatsGeneration('hourly')
-  }))
-
-  // Weekly safe VACUUM of trade database in an isolated child process (prevents blocking event loop / OOM)
-  scheduledTasks.push(cron.schedule('0 3 * * 0', () => {
-    console.log('Starting weekly safe VACUUM of trade database...')
-    enableDatabaseWriteLock()
-    runNpmScript('vacuum')
-      .then(() => console.log('Trade database safe VACUUM completed successfully'))
-      .catch(error => console.error('Error during weekly VACUUM:', error.message))
-      .finally(() => disableDatabaseWriteLock())
   }))
 
   enableDatabaseCacheTrigger()

@@ -1,6 +1,6 @@
 {
   "name": "eddata-collector",
-  "version": "1.7.3",
+  "version": "1.8.0",
   "description": "Elite Dangerous Data Collector - Collects and processes EDDN data for the EDData API",
   "main": "index.js",
   "scripts": {
@@ -13,8 +13,10 @@
     "backup": "node --disable-warning=DEP0180 scripts/backup.js",
     "backup:compress": "node --disable-warning=DEP0180 scripts/backup-compress.js",
     "restore": "node --disable-warning=DEP0180 scripts/restore.js",
-    "optimize": "node --disable-warning=DEP0180 scripts/optimize.js",
-    "vacuum": "node --disable-warning=DEP0180 scripts/safe-vacuum.js",
+    "maintenance": "node --disable-warning=DEP0180 scripts/maintenance.js",
+    "maintenance:daily": "node --disable-warning=DEP0180 scripts/maintenance.js --mode=daily",
+    "maintenance:weekly": "node --disable-warning=DEP0180 scripts/maintenance.js --mode=weekly",
+    "optimize": "node --disable-warning=DEP0180 scripts/maintenance.js --mode=weekly",
     "snapshot": "node --disable-warning=DEP0180 scripts/stats/snapshot-databases.js",
     "stats": "npm run stats:database && npm run stats:commodity && npm run stats:galnet",
     "stats:database": "node --disable-warning=DEP0180 scripts/stats/database-stats.js",
