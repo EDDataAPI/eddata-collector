@@ -14,9 +14,6 @@ const {
   EDDATA_DATABASE_STATS,
   EDDATA_COLLECTOR_LOCAL_PORT,
   EDDATA_COLLECTOR_DEFAULT_CACHE_CONTROL,
-  EDDATA_TRADE_DB,
-  EDDATA_STATIONS_DB,
-  EDDATA_LOCATIONS_DB,
   EDDATA_DATA_DIR,
   EDDATA_CACHE_DIR,
   EDDATA_BACKUP_DIR,
@@ -31,9 +28,8 @@ const SAVE_PAYLOAD_EXAMPLES = false
 const PAYLOAD_EXAMPLES_DIR = './tests/payload-examples'
 
 console.log('Loading dependencies …')
-const { execFile, spawn } = require('child_process')
+const { spawn } = require('child_process')
 const crypto = require('crypto')
-const path = require('path')
 const process = require('process')
 const fs = require('fs')
 const zmq = require('zeromq')
@@ -41,6 +37,7 @@ const zlib = require('zlib')
 const cron = require('node-cron')
 const Koa = require('koa')
 const KoaRouter = require('@koa/router')
+const cors = require('@koa/cors')
 const helmet = require('koa-helmet')
 const { LRUCache } = require('lru-cache')
 const { RateLimiterMemory } = require('rate-limiter-flexible')
@@ -195,51 +192,6 @@ let databaseWriteLocked = false
 function enableDatabaseWriteLock () { databaseWriteLocked = true }
 function disableDatabaseWriteLock () { databaseWriteLocked = false }
 
-let databaseCacheTriggerInterval = null
-let databaseCacheTriggersetTimeout = null
-const cacheTriggerFrequencyInSeconds = 0 // Disabled for now, only runs at startup
-
-function enableDatabaseCacheTrigger () {
-  databaseCacheTrigger()
-  if (cacheTriggerFrequencyInSeconds > 0) {
-    databaseCacheTriggersetTimeout = setTimeout(() => {
-      databaseCacheTriggerInterval = setInterval(databaseCacheTrigger, 1000 * cacheTriggerFrequencyInSeconds)
-    }, 1000 * 60 * 2)
-  }
-}
-
-function disableDatabaseCacheTrigger () {
-  clearTimeout(databaseCacheTriggersetTimeout)
-  clearInterval(databaseCacheTriggerInterval)
-}
-
-function touchDatabaseFilesWithVmtouch (cmd, dbPath, label) {
-  const dir = path.dirname(dbPath)
-  const base = path.basename(dbPath)
-  try {
-    const matchingFiles = fs.readdirSync(dir)
-      .filter(file => file.startsWith(base))
-      .map(file => path.join(dir, file))
-
-    if (matchingFiles.length === 0) return
-
-    execFile(cmd, ['-t', ...matchingFiles], (err, stdout, stderr) => {
-      if (err) console.error(`Error on cache trigger for ${label}:`, err.message, stderr)
-    })
-  } catch (error) {
-    console.error(`Error reading files for ${label} cache trigger:`, error.message)
-  }
-}
-
-function databaseCacheTrigger () {
-  const cmd = '/usr/bin/vmtouch'
-  if (fs.existsSync(cmd)) {
-    touchDatabaseFilesWithVmtouch(cmd, EDDATA_TRADE_DB, 'Trade DB')
-    touchDatabaseFilesWithVmtouch(cmd, EDDATA_STATIONS_DB, 'Station DB')
-    touchDatabaseFilesWithVmtouch(cmd, EDDATA_LOCATIONS_DB, 'Locations DB')
-  }
-}
-
 // Ensure payload example dir (and journal examples sub dir) exists
 if (SAVE_PAYLOAD_EXAMPLES === true &&
     !fs.existsSync(`${PAYLOAD_EXAMPLES_DIR}/journal_1`)) {
@@ -275,23 +227,19 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
     await next()
   })
 
-  // CORS middleware - allow configured origins (default: https://eddata.app)
-  app.use(async (ctx, next) => {
-    const origin = ctx.get('Origin')
-    if (origin && (EDDATA_ALLOWED_ORIGINS.includes('*') || EDDATA_ALLOWED_ORIGINS.includes(origin))) {
-      ctx.set('Access-Control-Allow-Origin', origin)
-      ctx.set('Vary', 'Origin')
-      ctx.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-      ctx.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Admin-Token')
-    }
-
-    if (ctx.method === 'OPTIONS') {
-      ctx.status = 204
-      return
-    }
-
-    await next()
-  })
+  // CORS middleware via @koa/cors (allow configured origins, default: https://eddata.app)
+  app.use(cors({
+    origin: (ctx) => {
+      const origin = ctx.get('Origin')
+      if (!origin) return ''
+      if (EDDATA_ALLOWED_ORIGINS.includes('*') || EDDATA_ALLOWED_ORIGINS.includes(origin)) {
+        return origin
+      }
+      return ''
+    },
+    allowMethods: ['GET', 'POST', 'OPTIONS'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Admin-Token']
+  }))
 
   // API Routes
   router.get('/', (ctx) => { ctx.body = printStats() })
@@ -476,7 +424,6 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
     maintenanceRunning = true
     maintenanceStartTime = Date.now()
     enableDatabaseWriteLock()
-    disableDatabaseCacheTrigger()
 
     try {
       await runNpmScript('maintenance:weekly')
@@ -490,7 +437,6 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
       console.error('Scheduled backup failed:', error.message)
     } finally {
       disableDatabaseWriteLock()
-      enableDatabaseCacheTrigger()
       maintenanceRunning = false
       maintenanceStartTime = null
     }
@@ -508,8 +454,6 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
   scheduledTasks.push(cron.schedule('0 * * * *', () => {
     triggerStatsGeneration('hourly')
   }))
-
-  enableDatabaseCacheTrigger()
 
   console.log(printStats())
   console.log('EDData Collector ready!')
@@ -548,8 +492,8 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
       const gameMajorVersion = Number(payload?.header?.gameversion?.split('.')?.[0] ?? 0)
       if (gameMajorVersion < 4 && !payload?.header?.gameversion?.startsWith('CAPI-Live-')) { return }
 
-      // Deduplicate via LRUCache (automatic eviction + TTL)
-      const cacheKey = crypto.createHash('sha1').update(chunk).digest('hex')
+      // Deduplicate via LRUCache using Node.js 26 one-shot crypto.hash fast path
+      const cacheKey = crypto.hash('sha1', chunk, 'hex')
       if (messageCache.has(cacheKey)) {
         return
       }
@@ -681,7 +625,6 @@ function gracefulShutdown (signal) {
   eddnConnected = false
   console.log(`EDData Collector received ${signal} signal — shutting down gracefully`)
 
-  disableDatabaseCacheTrigger()
   if (eddnWatchdogInterval) clearInterval(eddnWatchdogInterval)
 
   for (const task of scheduledTasks) {

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (1.9.0) — Node.js 26 Modernization & Full Legacy Cleanup
+- Removed dead `/usr/bin/vmtouch` cache trigger code (`databaseCacheTrigger`), obsolete `scripts/stats/snapshot-databases.js` (`VACUUM INTO` `.snapshots/` copies — stats now read live WAL DBs directly in read-only mode), obsolete `scripts/build-docker.*`, and legacy `--disable-warning=DEP0180` flags.
+- Replaced manual CORS middleware in `index.js` with official `@koa/cors`.
+- Adopted native Node.js 26 APIs: `process.loadEnvFile()` (removed `dotenv`), `fs.promises.statfs()` in `scripts/backup.js` (removed `check-disk-space`), and one-shot `crypto.hash('sha1', chunk, 'hex')` for EDDN deduplication.
+- Optimized `Dockerfile` to install production dependencies directly (`npm ci --omit=dev`) and run `CMD ["node", "index.js"]` for lower RAM overhead and direct `SIGTERM` graceful shutdown; bumped `engines.node` to `>=26.0.0`.
+
 ### Changed (1.8.0) — Unified Batched DB Maintenance & Incremental Vacuum
 - Replaced the three overlapping legacy maintenance scripts (`scripts/optimize.js`, `scripts/safe-vacuum.js`, `scripts/cleanup-old-trades.js`) with a single unified `scripts/maintenance.js` (`npm run maintenance:daily` / `npm run maintenance:weekly`).
 - Switched `trade.db` retention default from 30 days to **15 days** (configurable via `TRADE_DATA_MAX_AGE_DAYS`, aligned with the API's 14-day max query window) and added **10,000-row batched deletes** with periodic passive WAL checkpoints to eliminate WAL spikes and API lock stalls.

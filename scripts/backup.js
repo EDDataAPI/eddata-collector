@@ -1,7 +1,6 @@
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
-const checkDiskSpace = require('check-disk-space').default
 const byteSize = require('byte-size')
 const getFolderSize = require('get-folder-size').default || require('get-folder-size')
 
@@ -39,7 +38,8 @@ const { locationsDb, tradeDb, stationsDb, systemsDb } = require('../lib/db')
   const dataDirSizeInBytes = (os.platform() !== 'win32' && fs.existsSync(EDDATA_DATA_DIR))
     ? await getFolderSize.loose(EDDATA_DATA_DIR)
     : 0
-  const freeDiskSpaceInBytes = (await checkDiskSpace(EDDATA_BACKUP_DIR)).free
+  const fsStats = await fs.promises.statfs(EDDATA_BACKUP_DIR)
+  const freeDiskSpaceInBytes = Number(fsStats.bavail) * Number(fsStats.bsize)
 
   writeBackupLog('Checking disk space')
   // Note: fastFolderSize working on Linux and Mac but not Windows

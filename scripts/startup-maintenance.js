@@ -90,15 +90,11 @@ module.exports = async () => {
                        fs.existsSync(EDDATA_TRADE_DB)
 
   if (hasDatabases) {
-    // Check if we need to regenerate stats or if existing cache is still fresh
-    const { areSnapshotsFresh } = require('./stats/snapshot-databases')
     const cacheStatsPath = path.join(EDDATA_CACHE_DIR, 'database-stats.json')
     const cacheExists = fs.existsSync(cacheStatsPath)
-    const snapshotsFresh = areSnapshotsFresh()
 
-    if (!cacheExists || !snapshotsFresh) {
-      console.log('Generating database statistics and cache...')
-      console.log(`  Cache exists: ${cacheExists}, Snapshots fresh: ${snapshotsFresh}`)
+    if (!cacheExists) {
+      console.log('Generating initial database statistics and cache...')
       try {
         await runNpmScriptAsync('stats')
         console.log('Database statistics and cache generated successfully')
@@ -106,8 +102,7 @@ module.exports = async () => {
         console.error('Failed to generate database statistics:', error.message)
       }
     } else {
-      console.log('✓ Skipping stats generation - cache and snapshots are still fresh')
-      console.log('  Stats will be regenerated automatically via cron schedule')
+      console.log('✓ Skipping startup stats generation - cache already exists (refreshed hourly via cron)')
     }
   } else {
     console.log('No databases found, creating empty cache files...')

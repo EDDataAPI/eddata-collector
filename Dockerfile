@@ -15,10 +15,9 @@ WORKDIR /app
 # Copy package manifests first for optimal layer caching
 COPY package*.json ./
 
-# Install dependencies, ensure native modules match target arch, then prune devDependencies
-RUN npm ci --include=dev && \
+# Install production dependencies only and ensure native modules match target arch
+RUN npm ci --omit=dev && \
     npm rebuild better-sqlite3 zeromq && \
-    npm prune --omit=dev && \
     npm cache clean --force
 
 # Production stage (no compilers or dev headers)
@@ -40,7 +39,7 @@ COPY --chown=eddata:eddata package*.json ./
 COPY --chown=eddata:eddata . .
 
 # Create required runtime directories with proper ownership
-RUN mkdir -p /app/eddata-data/cache /app/eddata-data/.snapshots /app/eddata-backup /app/eddata-downloads && \
+RUN mkdir -p /app/eddata-data/cache /app/eddata-backup /app/eddata-downloads && \
     chown -R eddata:eddata /app
 
 USER eddata
@@ -68,4 +67,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
         req.on('timeout', () => { req.destroy(); process.exit(1); }); \
         req.end();" || exit 1
 
-CMD ["npm", "start"]
+CMD ["node", "index.js"]

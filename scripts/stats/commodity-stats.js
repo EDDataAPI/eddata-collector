@@ -4,47 +4,37 @@ const {
   updateCommodityStats,
   updateCommodityReport
 } = require('../../lib/stats/commodity-stats')
-const { createSnapshots, areSnapshotsFresh, getSnapshotPaths } = require('./snapshot-databases')
 const fs = require('fs')
 const path = require('path')
-const { EDDATA_CACHE_DIR, EDDATA_TRADE_DB, SKIP_TRADE_DB_SNAPSHOTS } = require('../../lib/consts')
+const {
+  EDDATA_CACHE_DIR,
+  EDDATA_TRADE_DB,
+  EDDATA_SYSTEMS_DB,
+  EDDATA_STATIONS_DB
+} = require('../../lib/consts')
+
+function openReadonly (dbPath, cacheKb = -32768) {
+  const db = new SqliteDatabase(dbPath, { readonly: true })
+  db.pragma('busy_timeout = 5000')
+  db.pragma(`cache_size = ${cacheKb}`)
+  db.pragma('temp_store = FILE')
+  return db
+}
 
 ;(async () => {
   console.log('Updating stats for commodities…')
 
-  // Create or refresh database snapshots
-  if (!areSnapshotsFresh()) {
-    console.log('Creating database snapshots for stats generation...')
-    createSnapshots()
-  } else {
-    console.log('Using existing database snapshots (still fresh)')
-  }
-
-  // Connect to snapshot databases
-  const paths = getSnapshotPaths()
-
-  // Use trade.db snapshot if available; otherwise read live trade.db in WAL readonly mode (0 extra RAM/disk)
-  const tradeDbPath = (!SKIP_TRADE_DB_SNAPSHOTS && fs.existsSync(paths.tradeDb))
-    ? paths.tradeDb
-    : (fs.existsSync(EDDATA_TRADE_DB) ? EDDATA_TRADE_DB : null)
-
-  if (!tradeDbPath) {
-    console.log('⚡ Cannot generate commodity stats - trade.db not found')
+  if (!fs.existsSync(EDDATA_TRADE_DB) || !fs.existsSync(EDDATA_SYSTEMS_DB) || !fs.existsSync(EDDATA_STATIONS_DB)) {
+    console.log('⚡ Cannot generate commodity stats - databases not found')
     process.exit(0)
   }
 
-  if (tradeDbPath === EDDATA_TRADE_DB) {
-    console.log('  ⚡ Reading live trade.db in WAL readonly mode (SKIP_TRADE_DB_SNAPSHOTS=true, memory-safe)')
-  }
+  // Read live WAL databases directly in read-only mode (0 snapshot disk/RAM overhead)
+  const tradeDb = openReadonly(EDDATA_TRADE_DB, -65536)
+  const systemsDb = openReadonly(EDDATA_SYSTEMS_DB, -32768)
+  const stationsDb = openReadonly(EDDATA_STATIONS_DB, -32768)
 
-  const tradeDb = new SqliteDatabase(tradeDbPath, { readonly: true })
-  tradeDb.pragma('busy_timeout = 5000')
-  tradeDb.pragma('cache_size = -65536')
-  tradeDb.pragma('temp_store = FILE')
-  const systemsDb = new SqliteDatabase(paths.systemsDb, { readonly: true })
-  const stationsDb = new SqliteDatabase(paths.stationsDb, { readonly: true })
-
-  // Initialize commodity stats with snapshot connections
+  // Initialize commodity stats with live read-only WAL connections
   initializeDatabases({ tradeDb, systemsDb, stationsDb })
 
   // Fixed: The commodity stats now exclude Fleet Carrier data and use proper joins
