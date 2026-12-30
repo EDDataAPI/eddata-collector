@@ -70,6 +70,7 @@ const shipyardEvent = require('./lib/event-handlers/shipyard-event')
 const outfittingEvent = require('./lib/event-handlers/outfitting-event')
 const { closeAllDatabaseConnections } = require('./lib/db')
 const metrics = require('./lib/metrics')
+const { renderStatusHtml } = require('./lib/status-page')
 
 const startTime = performance.now()
 const messageCache = new LRUCache({
@@ -205,7 +206,14 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
   const router = new KoaRouter()
 
   // Security headers via koa-helmet & default cache headers
-  app.use(helmet())
+  app.use(helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"]
+      }
+    }
+  }))
   app.use((ctx, next) => {
     ctx.set('Cache-Control', EDDATA_COLLECTOR_DEFAULT_CACHE_CONTROL)
     ctx.set('EDData-Collector-Version', `${Package.version}`)
@@ -241,8 +249,35 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
     allowHeaders: ['Content-Type', 'Authorization', 'X-Admin-Token']
   }))
 
-  // API Routes
-  router.get('/', (ctx) => { ctx.body = printStats() })
+  // API Routes (HTML HUD status page for browsers, plain text for curl/scripts or ?format=text)
+  router.get('/', (ctx) => {
+    const wantsHtml = ctx.get('Accept').includes('text/html') && ctx.query.format !== 'text'
+    if (!wantsHtml) {
+      ctx.type = 'text/plain; charset=utf-8'
+      ctx.body = printStats()
+      return
+    }
+    let stats = null
+    try {
+      if (fs.existsSync(EDDATA_DATABASE_STATS)) {
+        stats = JSON.parse(fs.readFileSync(EDDATA_DATABASE_STATS, 'utf8'))
+      }
+    } catch {}
+    ctx.set('Cache-Control', 'no-store')
+    ctx.type = 'text/html; charset=utf-8'
+    ctx.body = renderStatusHtml({
+      version: Package.version,
+      stats,
+      uptimeSec: Math.round((performance.now() - startTime) / 1000),
+      memoryInfo: getMemoryInfo(),
+      cacheSize: messageCache.size,
+      messageCount,
+      eddnConnected,
+      lastEddnMessageAt,
+      eddnReconnectCount,
+      nodeVersion: process.version
+    })
+  })
 
   // Internal-only Prometheus metrics endpoint
   router.get('/metrics', async (ctx) => {
