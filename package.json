@@ -43,7 +43,7 @@
     "@aws-sdk/client-s3": "^3.1200.0",
     "@aws-sdk/lib-storage": "^3.1200.0",
     "@koa/cors": "^5.0.0",
-    "@koa/router": "^15.7.2",
+    "@koa/router": "^16.0.0",
     "@prometheus-io/client": "^0.16.1",
     "better-sqlite3": "^13.2.0",
     "byte-size": "^9.0.2",
