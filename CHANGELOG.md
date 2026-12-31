@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security (1.10.1)
+- Added `SECURITY.md` and `.github/dependabot.yml` (npm, docker, github-actions).
+- Hardened production `Dockerfile` (`apt-get upgrade -y` and removed unused global `npm`/`corepack`/`yarn` binaries from the runtime stage to eliminate bundled `node-tar`/`glob`/`minimatch` Trivy CVEs).
+- Configured `ignore-unfixed: true` on Trivy image scans in `.github/workflows/docker-build-deploy.yml` so GitHub Code Scanning only reports actionable vulnerabilities.
+
 ### Added (1.10.0)
 - Added a dark Elite-Dangerous-styled live HTML telemetry status page (`lib/status-page.js`) served on `GET /` (`https://collector.eddata.app/`) for browser requests (`Accept: text/html`, auto-refreshing every 30s), while keeping `text/plain` backward compatibility for `curl`/scripts and `/?format=text`.
 - Suppressed noisy `npm notice` update banners during Docker builds via `ENV npm_config_update_notifier=false`.

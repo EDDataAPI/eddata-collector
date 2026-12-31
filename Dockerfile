@@ -25,11 +25,15 @@ RUN npm ci --omit=dev && \
 # Production stage (no compilers or dev headers)
 FROM node:26-trixie-slim AS production
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libzmq5 \
-    && rm -rf /var/lib/apt/lists/* \
-    && groupadd -g 1001 -r eddata \
-    && useradd -r -u 1001 -g eddata -m -d /home/eddata eddata
+RUN apt-get update && \
+    apt-get upgrade -y --no-install-recommends && \
+    apt-get install -y --no-install-recommends libzmq5 && \
+    rm -rf /var/lib/apt/lists/* && \
+    rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+           /usr/local/lib/node_modules/corepack /usr/local/bin/corepack \
+           /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg && \
+    groupadd -g 1001 -r eddata && \
+    useradd -r -u 1001 -g eddata -m -d /home/eddata eddata
 
 WORKDIR /app
 
