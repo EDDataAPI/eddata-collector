@@ -6,6 +6,7 @@ const {
 } = require('../../lib/stats/commodity-stats')
 const fs = require('fs')
 const path = require('path')
+const writeJsonAtomic = require('../../lib/utils/write-json-atomic')
 const {
   EDDATA_CACHE_DIR,
   EDDATA_TRADE_DB,
@@ -156,7 +157,7 @@ function openReadonly (dbPath, cacheKb = -32768) {
     timestamp: new Date().toISOString()
   }
 
-  fs.writeFileSync(tickerPath, JSON.stringify(ticker, null, 2))
+  writeJsonAtomic(tickerPath, ticker)
   console.timeEnd('Generate commodity ticker')
 
   // Fixed: The reports now join with the stations table for system positional data
@@ -178,10 +179,10 @@ function openReadonly (dbPath, cacheKb = -32768) {
     console.timeEnd('Update Colonia Systems commodity data')
   }
 
-  // Close snapshot connections
+  // Close read-only WAL connections
   if (tradeDb) tradeDb.close()
   systemsDb.close()
   stationsDb.close()
 
-  console.log('\n✓ All commodity stats updated using database snapshots')
+  console.log('\n✓ All commodity stats updated from live WAL databases')
 })()

@@ -1,6 +1,8 @@
 const fs = require('fs')
 const path = require('path')
+const Package = require('../../package.json')
 const { EDDATA_CACHE_DIR } = require('../../lib/consts')
+const writeJsonAtomic = require('../../lib/utils/write-json-atomic')
 
 const GALNET_URL = 'https://cms.zaonce.net/en-GB/jsonapi/node/galnet_article?&sort=-published_at&page[offset]=0&page[limit]=50'
 const GALNET_TIMEOUT_MS = 10000
@@ -8,7 +10,7 @@ const GALNET_TIMEOUT_MS = 10000
 async function fetchGalNetNews () {
   const response = await fetch(GALNET_URL, {
     signal: AbortSignal.timeout(GALNET_TIMEOUT_MS),
-    headers: { 'User-Agent': 'EDData-Collector/1.2' }
+    headers: { 'User-Agent': `EDData-Collector/${Package.version}` }
   })
 
   if (!response.ok) {
@@ -50,21 +52,14 @@ function transformGalNetNews (apiResponse) {
     const apiResponse = await fetchGalNetNews()
     const transformedNews = transformGalNetNews(apiResponse)
 
-    if (!fs.existsSync(EDDATA_CACHE_DIR)) {
-      fs.mkdirSync(EDDATA_CACHE_DIR, { recursive: true })
-    }
-
-    fs.writeFileSync(outputPath, JSON.stringify(transformedNews.articles, null, 2))
+    writeJsonAtomic(outputPath, transformedNews.articles)
     console.log(`✓ Saved ${transformedNews.count} GalNet articles to galnet-news.json`)
     console.timeEnd('Fetch GalNet news')
   } catch (error) {
     console.error('Failed to fetch GalNet news:', error.message)
 
     if (!fs.existsSync(outputPath)) {
-      if (!fs.existsSync(EDDATA_CACHE_DIR)) {
-        fs.mkdirSync(EDDATA_CACHE_DIR, { recursive: true })
-      }
-      fs.writeFileSync(outputPath, JSON.stringify([], null, 2))
+      writeJsonAtomic(outputPath, [])
       console.log('✓ Created empty galnet-news.json fallback')
     } else {
       console.log('ℹ️  Keeping existing galnet-news.json cache')

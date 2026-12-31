@@ -1,6 +1,7 @@
 const path = require('path')
 const fs = require('fs')
 const getFileHash = require('../lib/utils/get-file-hash')
+const writeJsonAtomic = require('../lib/utils/write-json-atomic')
 const byteSize = require('byte-size')
 const zlib = require('zlib')
 const stream = require('stream')
@@ -72,8 +73,8 @@ const databasesToBackup = [
     }
   }
 
-  // Update list of compressed backups available for download
-  fs.writeFileSync(pathToBackupDownloadManifest, JSON.stringify(backupDownloadManifest, null, 2))
+  // Update list of compressed backups available for download (atomic write)
+  writeJsonAtomic(pathToBackupDownloadManifest, backupDownloadManifest)
   console.log(`Saved backup download manifest to ${pathToBackupDownloadManifest}`)
 
   console.timeEnd('Compressed backups')

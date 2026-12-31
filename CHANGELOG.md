@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (1.13.0) — Maintenance & Stats Pipeline Cleanup
+- **Single-Pass Commodity Aggregation (`lib/stats/commodity-stats.js`):** Replaced 400+ sequential per-commodity SQLite queries (`N+1` loop) with a single `GROUP BY commodityName` query, drastically reducing hourly stats CPU & I/O time.
+- **Lean Sequential DB Opening (`scripts/maintenance.js`, `scripts/backup.js`):** Removed `require('../lib/db')` from maintenance & backup subprocesses (which previously re-opened all 4 DBs at once with 480 MB SQLite cache + 1.4 GB mmap + redundant DDL/migrations). Each DB is now opened sequentially with a 64 MB cache cap and closed immediately after processing (~400 MB lower peak RAM).
+- **Centralized Task Runner & `startup-maintenance.js` Fix (`lib/task-runner.js`, `scripts/startup-maintenance.js`):** Eliminated the last remaining `spawn('npm', ...)` calls in `startup-maintenance.js` (which failed with `ENOENT` in the hardened Docker image) and switched optional startup integrity checks from blocking `PRAGMA integrity_check` to fast `PRAGMA quick_check`.
+- **Atomic Cache & Manifest Writes (`lib/utils/write-json-atomic.js`):** All JSON cache/report outputs (`database-stats.json`, `commodities.json`, `commodity-ticker.json`, `galnet-news.json`, `backup.json`, `downloads.json`) now write via `.tmp` + `renameSync` to prevent partial reads by `eddata-api`.
+- Updated `User-Agent` headers in `galnet-news.js` and `lib/stats/commodity-stats.js` to use `Package.version` instead of hardcoded `1.2`.
+
 ### Added (1.12.0) — Cloudflare R2 Auto-Upload & Critical Hardened-Image Cron Fix
 - **Cloudflare R2 Upload (`lib/r2-upload.js`, `scripts/backup-upload.js`, `scripts/backup-compress.js`):** Added official AWS SDK v3 (`@aws-sdk/client-s3` + `@aws-sdk/lib-storage`) streaming multipart upload (16 MB parts, queue 2 for low RAM on 8 GB VPS) to Cloudflare R2. Uploads `.db.gz` archives first and `downloads.json` last for atomic client switch-over, plus optional dated snapshot mirroring to `R2_BACKUPS_BUCKET`. Cleanly skipped when `R2_*` credentials are unset.
 - **Daily Backup & Manual Trigger (`index.js`):** Added optional `R2_DAILY_BACKUP=true` daily backup + R2 sync schedule (`04:00 UTC`), admin-protected `POST /backup-now` endpoint (`EDDATA_ADMIN_TOKEN` + rate limiting), and `r2Enabled`/`backupRunning` fields in `GET /health`.

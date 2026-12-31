@@ -30,9 +30,7 @@ const SAVE_PAYLOAD_EXAMPLES = false
 const PAYLOAD_EXAMPLES_DIR = './tests/payload-examples'
 
 console.log('Loading dependencies …')
-const { spawn } = require('child_process')
 const crypto = require('crypto')
-const path = require('path')
 const process = require('process')
 const fs = require('fs')
 const zmq = require('zeromq')
@@ -72,6 +70,7 @@ const saaSignalsEvent = require('./lib/event-handlers/journal-event/saa-signals-
 const shipyardEvent = require('./lib/event-handlers/shipyard-event')
 const outfittingEvent = require('./lib/event-handlers/outfitting-event')
 const { closeAllDatabaseConnections } = require('./lib/db')
+const { runCollectorTask } = require('./lib/task-runner')
 const metrics = require('./lib/metrics')
 const { renderStatusHtml } = require('./lib/status-page')
 
@@ -147,48 +146,6 @@ function isAuthorizedAdmin (ctx) {
   if (expectedBuf.length !== providedBuf.length) return false
 
   return crypto.timingSafeEqual(expectedBuf, providedBuf)
-}
-
-function runNodeScript (relativeScriptPath, args = []) {
-  return new Promise((resolve, reject) => {
-    const scriptPath = path.join(__dirname, relativeScriptPath)
-    const child = spawn(process.execPath, [scriptPath, ...args], {
-      stdio: 'inherit',
-      shell: false
-    })
-    child.on('error', reject)
-    child.on('close', (code) => {
-      if (code === 0) {
-        resolve()
-      } else {
-        reject(new Error(`node ${relativeScriptPath} ${args.join(' ')} exited with code ${code}`.trim()))
-      }
-    })
-  })
-}
-
-async function runCollectorTask (taskName) {
-  switch (taskName) {
-    case 'stats':
-      await runNodeScript('scripts/stats/database-stats.js')
-      await runNodeScript('scripts/stats/commodity-stats.js')
-      await runNodeScript('scripts/stats/galnet-news.js')
-      return
-    case 'stats:commodity':
-      return runNodeScript('scripts/stats/commodity-stats.js')
-    case 'maintenance:daily':
-      return runNodeScript('scripts/maintenance.js', ['--mode=daily'])
-    case 'maintenance:weekly':
-      return runNodeScript('scripts/maintenance.js', ['--mode=weekly'])
-    case 'backup':
-      return runNodeScript('scripts/backup.js')
-    case 'backup:compress':
-      return runNodeScript('scripts/backup-compress.js')
-    case 'backup:upload':
-      return runNodeScript('scripts/backup-upload.js')
-    default:
-      throw new Error(`Unknown collector task: ${taskName}`)
-  }
 }
 
 function triggerStatsGeneration (source = 'scheduled') {

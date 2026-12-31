@@ -1,7 +1,7 @@
 const fs = require('fs')
 const SqliteDatabase = require('better-sqlite3')
+const writeJsonAtomic = require('../../lib/utils/write-json-atomic')
 const {
-  EDDATA_CACHE_DIR,
   EDDATA_DATABASE_STATS,
   EDDATA_SYSTEMS_DB,
   EDDATA_LOCATIONS_DB,
@@ -77,8 +77,7 @@ function openReadonly (dbPath) {
     timestamp: new Date().toISOString()
   }
 
-  if (!fs.existsSync(EDDATA_CACHE_DIR)) { fs.mkdirSync(EDDATA_CACHE_DIR, { recursive: true }) }
-  fs.writeFileSync(EDDATA_DATABASE_STATS, JSON.stringify(stats, null, 2))
+  writeJsonAtomic(EDDATA_DATABASE_STATS, stats)
   console.timeEnd('Update database stats')
 
   if (systemsDb) systemsDb.close()

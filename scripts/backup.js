@@ -2,7 +2,9 @@ const path = require('path')
 const fs = require('fs')
 const os = require('os')
 const byteSize = require('byte-size')
+const SqliteDatabase = require('better-sqlite3')
 const getFolderSize = require('get-folder-size').default || require('get-folder-size')
+const writeJsonAtomic = require('../lib/utils/write-json-atomic')
 
 const {
   writeBackupLog,
@@ -13,13 +15,23 @@ const {
 const {
   EDDATA_DATA_DIR,
   EDDATA_BACKUP_DIR,
-  EDDATA_BACKUP_LOG
+  EDDATA_BACKUP_LOG,
+  EDDATA_LOCATIONS_DB,
+  EDDATA_TRADE_DB,
+  EDDATA_STATIONS_DB,
+  EDDATA_SYSTEMS_DB
 } = require('../lib/consts')
 
 const TEN_KB_IN_BYTES = 10000
 const TEN_MB_IN_BYTES = 10000000
 
-const { locationsDb, tradeDb, stationsDb, systemsDb } = require('../lib/db')
+function openSourceDb (dbPath) {
+  const db = new SqliteDatabase(dbPath, { readonly: true })
+  db.pragma('busy_timeout = 10000')
+  db.pragma('cache_size = -65536') // 64MB cap per sequential backup
+  db.pragma('temp_store = FILE')
+  return db
+}
 
 ;(async () => {
   console.log(`Writing backup log to ${EDDATA_BACKUP_LOG}`)
@@ -29,11 +41,13 @@ const { locationsDb, tradeDb, stationsDb, systemsDb } = require('../lib/db')
   const verifyResults = []
 
   writeBackupLog(`Starting backup at ${started}`, true)
-  /** * PRE-FLIGHT CHECKS  ****/
-  const pathToLocationsDbBackup = path.join(EDDATA_BACKUP_DIR, '/locations.db')
-  const pathToTradeDbBackup = path.join(EDDATA_BACKUP_DIR, 'trade.db')
-  const pathToStationsDbBackup = path.join(EDDATA_BACKUP_DIR, 'stations.db')
-  const pathToSystemsDbBackup = path.join(EDDATA_BACKUP_DIR, 'systems.db')
+
+  const targets = [
+    { source: EDDATA_LOCATIONS_DB, target: path.join(EDDATA_BACKUP_DIR, 'locations.db'), tables: ['locations'], minBytes: TEN_KB_IN_BYTES },
+    { source: EDDATA_TRADE_DB, target: path.join(EDDATA_BACKUP_DIR, 'trade.db'), tables: ['commodities'], minBytes: TEN_MB_IN_BYTES },
+    { source: EDDATA_STATIONS_DB, target: path.join(EDDATA_BACKUP_DIR, 'stations.db'), tables: ['stations'], minBytes: TEN_MB_IN_BYTES },
+    { source: EDDATA_SYSTEMS_DB, target: path.join(EDDATA_BACKUP_DIR, 'systems.db'), tables: ['systems'], minBytes: TEN_MB_IN_BYTES }
+  ]
 
   const dataDirSizeInBytes = (os.platform() !== 'win32' && fs.existsSync(EDDATA_DATA_DIR))
     ? await getFolderSize.loose(EDDATA_DATA_DIR)
@@ -42,53 +56,50 @@ const { locationsDb, tradeDb, stationsDb, systemsDb } = require('../lib/db')
   const freeDiskSpaceInBytes = Number(fsStats.bavail) * Number(fsStats.bsize)
 
   writeBackupLog('Checking disk space')
-  // Note: fastFolderSize working on Linux and Mac but not Windows
   if (os.platform() !== 'win32') {
     writeBackupLog(`Total data size: ${byteSize(dataDirSizeInBytes)} (${dataDirSizeInBytes} bytes)`)
   }
   writeBackupLog(`Free disk space on backup volume: ${byteSize(freeDiskSpaceInBytes)} (${freeDiskSpaceInBytes} bytes)`)
 
-  if (dataDirSizeInBytes > freeDiskSpaceInBytes) { throw Error('Insufficent free disk space to perform backup') }
+  if (dataDirSizeInBytes > freeDiskSpaceInBytes) { throw Error('Insufficient free disk space to perform backup') }
 
   console.time('Backup complete')
   writeBackupLog(`Creating backups in ${EDDATA_BACKUP_DIR}`)
 
-  writeBackupLog(`Backing up ${path.basename(pathToLocationsDbBackup)}`)
-  backupDatabase(locationsDb, pathToLocationsDbBackup)
-  verifyResults.push(verifyBackup(pathToLocationsDbBackup, ['locations'], TEN_KB_IN_BYTES))
-
-  writeBackupLog(`Backing up ${path.basename(pathToTradeDbBackup)}`)
-  backupDatabase(tradeDb, pathToTradeDbBackup)
-  verifyResults.push(verifyBackup(pathToTradeDbBackup, ['commodities'], TEN_MB_IN_BYTES))
-
-  writeBackupLog(`Backing up ${path.basename(pathToStationsDbBackup)}`)
-  backupDatabase(stationsDb, pathToStationsDbBackup)
-  verifyResults.push(verifyBackup(pathToStationsDbBackup, ['stations'], TEN_MB_IN_BYTES))
-
-  writeBackupLog(`Backing up ${path.basename(pathToSystemsDbBackup)}`)
-  backupDatabase(systemsDb, pathToSystemsDbBackup)
-  verifyResults.push(verifyBackup(pathToSystemsDbBackup, ['systems'], TEN_MB_IN_BYTES))
+  for (const { source, target, tables, minBytes } of targets) {
+    if (!fs.existsSync(source)) {
+      writeBackupLog(`Skipping missing database: ${source}`)
+      continue
+    }
+    writeBackupLog(`Backing up ${path.basename(target)}`)
+    const db = openSourceDb(source)
+    try {
+      backupDatabase(db, target)
+    } finally {
+      db.close()
+    }
+    verifyResults.push(verifyBackup(target, tables, minBytes))
+  }
 
   console.timeEnd('Backup complete')
   writeBackupLog(`Completed backup at ${new Date().toISOString()}`)
 
-  // Save backup report to both backup dir and live data dir
   const backupReport = {
     started,
     completed: new Date().toISOString(),
     dataDir: EDDATA_DATA_DIR,
     backupDir: EDDATA_BACKUP_DIR,
-    pathToSystemsDbBackup,
-    pathToLocationsDbBackup,
-    pathToTradeDbBackup,
-    pathToStationsDbBackup,
+    pathToSystemsDbBackup: path.join(EDDATA_BACKUP_DIR, 'systems.db'),
+    pathToLocationsDbBackup: path.join(EDDATA_BACKUP_DIR, 'locations.db'),
+    pathToTradeDbBackup: path.join(EDDATA_BACKUP_DIR, 'trade.db'),
+    pathToStationsDbBackup: path.join(EDDATA_BACKUP_DIR, 'stations.db'),
     dataDirSizeInBytes,
     freeDiskSpaceInBytes,
     databases: verifyResults,
     timestamp: new Date().toISOString()
   }
-  fs.writeFileSync(path.join(EDDATA_DATA_DIR, 'backup.json'), JSON.stringify(backupReport, null, 2))
-  fs.writeFileSync(path.join(EDDATA_BACKUP_DIR, 'backup.json'), JSON.stringify(backupReport, null, 2))
+  writeJsonAtomic(path.join(EDDATA_DATA_DIR, 'backup.json'), backupReport)
+  writeJsonAtomic(path.join(EDDATA_BACKUP_DIR, 'backup.json'), backupReport)
 
-  process.exit()
+  process.exit(0)
 })()
