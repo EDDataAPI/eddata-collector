@@ -43,9 +43,9 @@ function openSourceDb (dbPath) {
   writeBackupLog(`Starting backup at ${started}`, true)
 
   const targets = [
-    { source: EDDATA_LOCATIONS_DB, target: path.join(EDDATA_BACKUP_DIR, 'locations.db'), tables: ['locations'], minBytes: TEN_KB_IN_BYTES },
+    { source: EDDATA_LOCATIONS_DB, target: path.join(EDDATA_BACKUP_DIR, 'locations.db'), tables: ['locations', 'rings', 'ring_hotspots'], minBytes: TEN_KB_IN_BYTES },
     { source: EDDATA_TRADE_DB, target: path.join(EDDATA_BACKUP_DIR, 'trade.db'), tables: ['commodities'], minBytes: TEN_MB_IN_BYTES },
-    { source: EDDATA_STATIONS_DB, target: path.join(EDDATA_BACKUP_DIR, 'stations.db'), tables: ['stations'], minBytes: TEN_MB_IN_BYTES },
+    { source: EDDATA_STATIONS_DB, target: path.join(EDDATA_BACKUP_DIR, 'stations.db'), tables: ['stations', 'shipyard', 'outfitting'], minBytes: TEN_MB_IN_BYTES },
     { source: EDDATA_SYSTEMS_DB, target: path.join(EDDATA_BACKUP_DIR, 'systems.db'), tables: ['systems'], minBytes: TEN_MB_IN_BYTES }
   ]
 

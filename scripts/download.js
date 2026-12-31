@@ -56,17 +56,24 @@ function syncToDataDir (copyFrom, copyTo) {
   }
   const files = await res.json()
 
+  const expectedOrigin = new URL(BACKUP_DOWNLOAD_MANIFEST).origin
+
   for (const f in files) {
     const file = files[f]
+    const parsedUrl = new URL(file.url)
+    if (parsedUrl.protocol !== 'https:' || parsedUrl.origin !== expectedOrigin) {
+      throw new Error(`Refusing untrusted download URL in manifest: ${file.url}`)
+    }
+    const urlFileName = path.basename(parsedUrl.pathname)
 
-    const pathToDownload = resolveSafePath(TMP_DOWNLOAD_DIR, path.basename(file.url))
+    const pathToDownload = resolveSafePath(TMP_DOWNLOAD_DIR, urlFileName)
     const pathToUncompressedFile = resolveSafePath(TMP_DOWNLOAD_DIR, file.name)
     const pathToFinalTarget = resolveSafePath(EDDATA_DATA_DIR, file.name)
 
     console.log(`Downloading ${file.url} (${(byteSize(file.size))}) …`)
-    console.time(`Downloaded ${path.basename(file.url)}`)
+    console.time(`Downloaded ${urlFileName}`)
     await download(file.url, pathToDownload)
-    console.timeEnd(`Downloaded ${path.basename(file.url)}`)
+    console.timeEnd(`Downloaded ${urlFileName}`)
 
     const checksum = await getFileHash(pathToDownload)
     if (checksum === file.sha256) {

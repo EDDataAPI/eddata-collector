@@ -25,10 +25,6 @@ const {
 } = require('./lib/consts')
 const { isR2Configured } = require('./lib/r2-upload')
 
-// In development this can be used to capture real-world payload examples
-const SAVE_PAYLOAD_EXAMPLES = false
-const PAYLOAD_EXAMPLES_DIR = './tests/payload-examples'
-
 console.log('Loading dependencies …')
 const crypto = require('crypto')
 const process = require('process')
@@ -200,24 +196,16 @@ function triggerBackupAndUpload (source = 'scheduled') {
   return true
 }
 
-// Mark application start
-performanceMark('app-start')
-
 // When this is set don't write events to the database
 let databaseWriteLocked = false
 function enableDatabaseWriteLock () { databaseWriteLocked = true }
 function disableDatabaseWriteLock () { databaseWriteLocked = false }
 
-// Ensure payload example dir (and journal examples sub dir) exists
-if (SAVE_PAYLOAD_EXAMPLES === true &&
-    !fs.existsSync(`${PAYLOAD_EXAMPLES_DIR}/journal_1`)) {
-  fs.mkdirSync(`${PAYLOAD_EXAMPLES_DIR}/journal_1`, { recursive: true })
-}
-
 ;(async () => {
   // Start web service
   console.log('Starting web service')
   const app = new Koa()
+  app.proxy = true
   const router = new KoaRouter()
 
   // Security headers via koa-helmet & default cache headers
@@ -474,6 +462,7 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
         zmqSocket.disconnect(EDDN_SERVER)
         zmqSocket.connect(EDDN_SERVER)
         eddnReconnectCount++
+        metrics.eddnReconnectsTotal.inc()
         lastEddnMessageAt = Date.now()
       } catch (error) {
         console.error('EDDN reconnect failed:', error.message)
@@ -489,23 +478,23 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
 
   startupMaintenance()
     .then(() => {
-      maintenanceRunning = false
-      maintenanceStartTime = null
       console.log('Background maintenance completed')
     })
     .catch(err => {
-      maintenanceRunning = false
-      maintenanceStartTime = null
       console.error('Startup maintenance error:', err)
     })
+    .finally(() => {
+      maintenanceRunning = false
+      maintenanceStartTime = null
 
-  // If a backup log does not exist, create a new backup immediately
-  if (!fs.existsSync(EDDATA_BACKUP_LOG)) {
-    console.log('No backup log found, creating backup now')
-    triggerBackupAndUpload('initial')
-  } else {
-    console.log('Confirmed existing backup log found')
-  }
+      // If a backup log does not exist, trigger initial backup now that startup maintenance is done
+      if (!fs.existsSync(EDDATA_BACKUP_LOG)) {
+        console.log('No backup log found, creating initial backup now')
+        triggerBackupAndUpload('initial')
+      } else {
+        console.log('Confirmed existing backup log found')
+      }
+    })
 
   // Daily gentle batched cleanup & incremental vacuum (03:30 UTC, zero downtime in WAL mode)
   scheduledTasks.push(cron.schedule('30 3 * * *', async () => {
@@ -535,11 +524,12 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
 
   // Weekly maintenance window (aligned with Elite Dangerous Thursday 07:00-09:00 UTC maintenance)
   scheduledTasks.push(cron.schedule(`0 0 ${MAINTENANCE_WINDOW_START_HOUR} * * ${MAINTENANCE_DAY_OF_WEEK}`, async () => {
-    if (maintenanceRunning) {
-      console.log('Skipping weekly maintenance: maintenance already running')
+    if (maintenanceRunning || backupRunning) {
+      console.log('Skipping weekly maintenance: maintenance or backup already running')
       return
     }
     maintenanceRunning = true
+    backupRunning = true
     maintenanceStartTime = Date.now()
     enableDatabaseWriteLock()
 
@@ -559,8 +549,13 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
       maintenanceStartTime = null
     }
 
-    runCollectorTask('backup:compress')
-      .catch(error => console.error('Scheduled backup:compress failed:', error.message))
+    try {
+      await runCollectorTask('backup:compress')
+    } catch (error) {
+      console.error('Scheduled backup:compress failed:', error.message)
+    } finally {
+      backupRunning = false
+    }
   }))
 
   scheduledTasks.push(cron.schedule(`0 15 ${MAINTENANCE_WINDOW_END_HOUR} * * ${MAINTENANCE_DAY_OF_WEEK}`, () => {
@@ -583,17 +578,15 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
   const MESSAGE_BUFFER_MAX_SIZE = 10000
   let processingBuffer = false
 
-  function processMessageData (message) {
-    const controller = new AbortController()
-    const timeoutId = setTimeout(() => controller.abort(), 5000)
+  const MAX_INFLATED_BYTES = 4 * 1024 * 1024 // 4MB cap prevents zip-bomb OOM
 
-    zlib.inflate(message, (error, chunk) => {
-      clearTimeout(timeoutId)
+  function processMessageData (message) {
+    zlib.inflate(message, { maxOutputLength: MAX_INFLATED_BYTES }, (error, chunk) => {
       if (error) {
         metrics.eddnErrorsTotal.inc({ type: 'inflate' })
         return console.error('zlib inflate error:', error.message)
       }
-      if (controller.signal.aborted) return
+      if (shuttingDown || databaseWriteLocked) return
 
       let payload
       try {
@@ -626,21 +619,6 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
         performance.clearMarks('message-processing-start-end')
         performance.clearMeasures('message-processing-start-duration')
         performanceMark('message-processing-start')
-      }
-
-      if (SAVE_PAYLOAD_EXAMPLES) {
-        if (schema === 'https://eddn.edcd.io/schemas/journal/1' && payload?.message?.event) {
-          const eventFile = `${PAYLOAD_EXAMPLES_DIR}/journal_1/${payload.message.event.toLowerCase()}.json`
-          if (!fs.existsSync(eventFile)) {
-            fs.writeFileSync(eventFile, JSON.stringify(payload, null, 2))
-          }
-        } else {
-          const schemaFileName = schema.replace('https://eddn.edcd.io/schemas/', '').replaceAll('/', '_')
-          const targetFile = `${PAYLOAD_EXAMPLES_DIR}/${schemaFileName}.json`
-          if (!fs.existsSync(targetFile)) {
-            fs.writeFileSync(targetFile, JSON.stringify(payload, null, 2))
-          }
-        }
       }
 
       try {
@@ -703,36 +681,55 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
   }
 
   ;(async () => {
-    try {
-      for await (const [message] of zmqSocket) {
+    let backoffMs = 2000
+    while (!shuttingDown) { // eslint-disable-line no-unmodified-loop-condition
+      try {
+        for await (const [message] of zmqSocket) {
+          if (shuttingDown) break
+          backoffMs = 2000
+          eddnConnected = true
+          lastEddnMessageAt = Date.now()
+
+          if (databaseWriteLocked === true) {
+            if (messageBuffer.length < MESSAGE_BUFFER_MAX_SIZE) {
+              messageBuffer.push(message)
+            }
+            if (messageBuffer.length % 100 === 0 && messageBuffer.length > 0) {
+              console.log(`Buffered ${messageBuffer.length} messages during DB lock`)
+            }
+            await new Promise(setImmediate)
+            continue
+          }
+
+          if (messageBuffer.length > 0 && !processingBuffer) {
+            await drainMessageBuffer()
+          }
+
+          try {
+            processMessageData(message)
+          } catch (error) {
+            console.error('Message processing error:', error.message)
+          }
+        }
+      } catch (error) {
         if (shuttingDown) break
-        lastEddnMessageAt = Date.now()
-
-        if (databaseWriteLocked === true) {
-          if (messageBuffer.length < MESSAGE_BUFFER_MAX_SIZE) {
-            messageBuffer.push(message)
-          }
-          if (messageBuffer.length % 100 === 0 && messageBuffer.length > 0) {
-            console.log(`Buffered ${messageBuffer.length} messages during DB lock`)
-          }
-          await new Promise(setImmediate)
-          continue
-        }
-
-        if (messageBuffer.length > 0 && !processingBuffer) {
-          await drainMessageBuffer()
-        }
-
-        try {
-          processMessageData(message)
-        } catch (error) {
-          console.error('Message processing error:', error.message)
-        }
-      }
-    } catch (error) {
-      if (!shuttingDown) {
         eddnConnected = false
-        console.error('EDDN socket loop error:', error.message)
+        console.error(`EDDN socket loop error (reconnecting in ${backoffMs}ms):`, error.message)
+        try { zmqSocket.close() } catch {}
+        await new Promise(resolve => setTimeout(resolve, backoffMs))
+        backoffMs = Math.min(backoffMs * 2, 60000)
+        if (shuttingDown) break
+        zmqSocket = new zmq.Subscriber({
+          tcpKeepalive: 1,
+          tcpKeepaliveIdle: 60,
+          tcpKeepaliveInterval: 15,
+          tcpKeepaliveCount: 4
+        })
+        zmqSocket.connect(EDDN_SERVER)
+        zmqSocket.subscribe('')
+        eddnReconnectCount++
+        metrics.eddnReconnectsTotal.inc()
+        lastEddnMessageAt = Date.now()
       }
     }
   })()

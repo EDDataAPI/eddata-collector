@@ -27,10 +27,23 @@ const {
 
   if (!fs.existsSync(EDDATA_DATA_DIR)) { fs.mkdirSync(EDDATA_DATA_DIR, { recursive: true }) }
 
-  restoreDatabaseFromBackup(pathToLocationsDbBackup, pathToLocationsDbLive)
-  restoreDatabaseFromBackup(pathToTradeDbBackup, pathToTradeDbLive)
-  restoreDatabaseFromBackup(pathToStationsDbBackup, pathToStationsLive)
-  restoreDatabaseFromBackup(pathToSystemsDbBackup, pathToSystemsDbLive)
+  const pairs = [
+    [pathToLocationsDbBackup, pathToLocationsDbLive],
+    [pathToTradeDbBackup, pathToTradeDbLive],
+    [pathToStationsDbBackup, pathToStationsLive],
+    [pathToSystemsDbBackup, pathToSystemsDbLive]
+  ]
+
+  // Verify every backup source exists before deleting any live database
+  for (const [src] of pairs) {
+    if (!fs.existsSync(src)) {
+      throw new Error(`Aborting restore: backup file missing (${src})`)
+    }
+  }
+
+  for (const [src, dst] of pairs) {
+    restoreDatabaseFromBackup(src, dst)
+  }
 
   console.timeEnd('Backups restored')
 
