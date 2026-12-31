@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (1.11.0) — EDDN TCP Keepalive & Leaner `stations.db` Retention
+- Enabled ZeroMQ TCP keepalive (`tcpKeepalive: 1`, idle 60s, interval 15s, count 4) on the EDDN subscriber socket (`index.js`) to prevent silent NAT/firewall idle drops and reduce reconnect churn.
+- Lowered default `OUTFITTING_SHIPYARD_MAX_AGE_DAYS` from `30` to `14` days (`lib/consts.js`, aligned with `trade.db` retention) to keep `stations.db` compact and reduce SQLite page-cache memory pressure.
+
 ### Security (1.10.1)
 - Added `SECURITY.md` and `.github/dependabot.yml` (npm, docker, github-actions).
 - Hardened production `Dockerfile` (`apt-get upgrade -y` and removed unused global `npm`/`corepack`/`yarn` binaries from the runtime stage to eliminate bundled `node-tar`/`glob`/`minimatch` Trivy CVEs).

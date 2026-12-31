@@ -380,7 +380,12 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
   console.log(`Web service online on port ${EDDATA_COLLECTOR_LOCAL_PORT}`)
 
   console.log(`Connecting to EDDN ${EDDN_SERVER}…`)
-  zmqSocket = new zmq.Subscriber()
+  zmqSocket = new zmq.Subscriber({
+    tcpKeepalive: 1,
+    tcpKeepaliveIdle: 60,
+    tcpKeepaliveInterval: 15,
+    tcpKeepaliveCount: 4
+  })
   zmqSocket.connect(EDDN_SERVER)
   zmqSocket.subscribe('')
   eddnConnected = true
