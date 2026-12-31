@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (1.12.0) — Cloudflare R2 Auto-Upload & Critical Hardened-Image Cron Fix
+- **Cloudflare R2 Upload (`lib/r2-upload.js`, `scripts/backup-upload.js`, `scripts/backup-compress.js`):** Added official AWS SDK v3 (`@aws-sdk/client-s3` + `@aws-sdk/lib-storage`) streaming multipart upload (16 MB parts, queue 2 for low RAM on 8 GB VPS) to Cloudflare R2. Uploads `.db.gz` archives first and `downloads.json` last for atomic client switch-over, plus optional dated snapshot mirroring to `R2_BACKUPS_BUCKET`. Cleanly skipped when `R2_*` credentials are unset.
+- **Daily Backup & Manual Trigger (`index.js`):** Added optional `R2_DAILY_BACKUP=true` daily backup + R2 sync schedule (`04:00 UTC`), admin-protected `POST /backup-now` endpoint (`EDDATA_ADMIN_TOKEN` + rate limiting), and `r2Enabled`/`backupRunning` fields in `GET /health`.
+- **Critical Fix — Hardened Docker Runner (`index.js`):** Replaced `spawn('npm', ['run', ...])` with direct `spawn(process.execPath, [scriptPath, ...args])` (`runCollectorTask`) so all scheduled tasks (`stats`, `maintenance:daily`, `maintenance:weekly`, `backup`, `backup:compress`) work reliably inside the hardened production Docker image (where global `npm` is stripped for Trivy CVE hardening) while saving ~60 MB RAM per subprocess.
+- **Fixed (`index.js`, `scripts/backup-compress.js`):** Unified `maintenanceStartTime` to `Date.now()` (fixing negative `maintenance.duration` in `/health`), scoped `performance.clearMarks()` to message marks only, and guarded `backup-compress.js` against missing backup files or directories.
+
 ### Changed (1.11.0) — EDDN TCP Keepalive & Leaner `stations.db` Retention
 - Enabled ZeroMQ TCP keepalive (`tcpKeepalive: 1`, idle 60s, interval 15s, count 4) on the EDDN subscriber socket (`index.js`) to prevent silent NAT/firewall idle drops and reduce reconnect churn.
 - Lowered default `OUTFITTING_SHIPYARD_MAX_AGE_DAYS` from `30` to `14` days (`lib/consts.js`, aligned with `trade.db` retention) to keep `stations.db` compact and reduce SQLite page-cache memory pressure.

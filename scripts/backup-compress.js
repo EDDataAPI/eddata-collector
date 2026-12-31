@@ -12,29 +12,39 @@ const {
   EDDATA_BACKUP_DIR,
   EDDATA_DOWNLOADS_DIR
 } = require('../lib/consts')
+const { uploadDownloadsToR2 } = require('../lib/r2-upload')
 
 const pathToBackupDownloadManifest = path.join(EDDATA_DOWNLOADS_DIR, 'downloads.json')
 
 const databasesToBackup = [
-  path.join(EDDATA_BACKUP_DIR, '/locations.db'),
-  path.join(EDDATA_BACKUP_DIR, '/trade.db'),
-  path.join(EDDATA_BACKUP_DIR, '/stations.db'),
-  path.join(EDDATA_BACKUP_DIR, '/systems.db')
+  path.join(EDDATA_BACKUP_DIR, 'locations.db'),
+  path.join(EDDATA_BACKUP_DIR, 'trade.db'),
+  path.join(EDDATA_BACKUP_DIR, 'stations.db'),
+  path.join(EDDATA_BACKUP_DIR, 'systems.db')
 ]
 
 ;(async () => {
+  if (!fs.existsSync(EDDATA_DOWNLOADS_DIR)) {
+    fs.mkdirSync(EDDATA_DOWNLOADS_DIR, { recursive: true })
+  }
+
   console.log('Compressing backups …')
   console.time('Compressed backups')
   const backupDownloadManifest = {}
 
   for (const pathToDatabase of databasesToBackup) {
+    if (!fs.existsSync(pathToDatabase)) {
+      console.warn(`Skipping missing backup file: ${pathToDatabase}`)
+      continue
+    }
+
     console.log(`Compressing ${path.basename(pathToDatabase)} …`)
     console.time(`Compressed ${path.basename(pathToDatabase)}`)
 
     // Note: Does not overwrite existing compressed version until the new
     // version has been created so that the switch over is atomic
-    const pathToOutput = `${EDDATA_DOWNLOADS_DIR}/${path.basename(pathToDatabase)}.gz`
-    const pathToTmpOutput = `${EDDATA_DOWNLOADS_DIR}/${path.basename(pathToDatabase)}.tmp.gz`
+    const pathToOutput = path.join(EDDATA_DOWNLOADS_DIR, `${path.basename(pathToDatabase)}.gz`)
+    const pathToTmpOutput = path.join(EDDATA_DOWNLOADS_DIR, `${path.basename(pathToDatabase)}.tmp.gz`)
     await pipeline(
       fs.createReadStream(pathToDatabase),
       zlib.createGzip({ level: 1 }), // Favour faster compression over smaller files, latter takes way too long for large files
@@ -62,11 +72,19 @@ const databasesToBackup = [
     }
   }
 
-  // Update list of compressed backups avalible for download
+  // Update list of compressed backups available for download
   fs.writeFileSync(pathToBackupDownloadManifest, JSON.stringify(backupDownloadManifest, null, 2))
   console.log(`Saved backup download manifest to ${pathToBackupDownloadManifest}`)
 
   console.timeEnd('Compressed backups')
 
-  process.exit()
+  // Upload compressed dumps + manifest to Cloudflare R2 if configured
+  try {
+    await uploadDownloadsToR2()
+  } catch (error) {
+    console.error('[R2] Upload failed (local dumps preserved):', error.message)
+    process.exit(1)
+  }
+
+  process.exit(0)
 })()

@@ -20,8 +20,10 @@ const {
   EDDATA_DOWNLOADS_DIR,
   MAINTENANCE_DAY_OF_WEEK,
   MAINTENANCE_WINDOW_START_HOUR,
-  MAINTENANCE_WINDOW_END_HOUR
+  MAINTENANCE_WINDOW_END_HOUR,
+  R2_DAILY_BACKUP
 } = require('./lib/consts')
+const { isR2Configured } = require('./lib/r2-upload')
 
 // In development this can be used to capture real-world payload examples
 const SAVE_PAYLOAD_EXAMPLES = false
@@ -30,6 +32,7 @@ const PAYLOAD_EXAMPLES_DIR = './tests/payload-examples'
 console.log('Loading dependencies …')
 const { spawn } = require('child_process')
 const crypto = require('crypto')
+const path = require('path')
 const process = require('process')
 const fs = require('fs')
 const zmq = require('zeromq')
@@ -84,10 +87,12 @@ let messageCount = 0
 let maintenanceRunning = false
 let maintenanceStartTime = null
 let statsRunning = false
+let backupRunning = false
 
 // Standard rate limiters via rate-limiter-flexible
 const globalRateLimiter = new RateLimiterMemory({ points: 60, duration: 60 })
 const refreshStatsRateLimiter = new RateLimiterMemory({ points: 1, duration: 60 })
+const backupNowRateLimiter = new RateLimiterMemory({ points: 1, duration: 300 })
 
 // EDDN connection tracking
 let eddnConnected = false
@@ -144,10 +149,10 @@ function isAuthorizedAdmin (ctx) {
   return crypto.timingSafeEqual(expectedBuf, providedBuf)
 }
 
-function runNpmScript (scriptName) {
+function runNodeScript (relativeScriptPath, args = []) {
   return new Promise((resolve, reject) => {
-    const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm'
-    const child = spawn(npmCmd, ['run', scriptName], {
+    const scriptPath = path.join(__dirname, relativeScriptPath)
+    const child = spawn(process.execPath, [scriptPath, ...args], {
       stdio: 'inherit',
       shell: false
     })
@@ -156,10 +161,34 @@ function runNpmScript (scriptName) {
       if (code === 0) {
         resolve()
       } else {
-        reject(new Error(`npm run ${scriptName} exited with code ${code}`))
+        reject(new Error(`node ${relativeScriptPath} ${args.join(' ')} exited with code ${code}`.trim()))
       }
     })
   })
+}
+
+async function runCollectorTask (taskName) {
+  switch (taskName) {
+    case 'stats':
+      await runNodeScript('scripts/stats/database-stats.js')
+      await runNodeScript('scripts/stats/commodity-stats.js')
+      await runNodeScript('scripts/stats/galnet-news.js')
+      return
+    case 'stats:commodity':
+      return runNodeScript('scripts/stats/commodity-stats.js')
+    case 'maintenance:daily':
+      return runNodeScript('scripts/maintenance.js', ['--mode=daily'])
+    case 'maintenance:weekly':
+      return runNodeScript('scripts/maintenance.js', ['--mode=weekly'])
+    case 'backup':
+      return runNodeScript('scripts/backup.js')
+    case 'backup:compress':
+      return runNodeScript('scripts/backup-compress.js')
+    case 'backup:upload':
+      return runNodeScript('scripts/backup-upload.js')
+    default:
+      throw new Error(`Unknown collector task: ${taskName}`)
+  }
 }
 
 function triggerStatsGeneration (source = 'scheduled') {
@@ -171,7 +200,7 @@ function triggerStatsGeneration (source = 'scheduled') {
   statsRunning = true
   logger.info(`Starting ${source} stats generation...`)
 
-  runNpmScript('stats')
+  runCollectorTask('stats')
     .then(() => {
       console.log(`${source} stats generation completed successfully`)
     })
@@ -180,6 +209,35 @@ function triggerStatsGeneration (source = 'scheduled') {
     })
     .finally(() => {
       statsRunning = false
+    })
+
+  return true
+}
+
+function triggerBackupAndUpload (source = 'scheduled') {
+  if (backupRunning || maintenanceRunning) {
+    console.log(`Skipping ${source} backup: another backup or maintenance task is already running`)
+    return false
+  }
+
+  backupRunning = true
+  logger.info(`Starting ${source} backup, compression & R2 upload...`)
+  enableDatabaseWriteLock()
+
+  runCollectorTask('backup')
+    .then(() => {
+      disableDatabaseWriteLock()
+      return runCollectorTask('backup:compress')
+    })
+    .then(() => {
+      console.log(`${source} backup & R2 sync completed successfully`)
+    })
+    .catch((error) => {
+      console.error(`${source} backup & R2 sync failed:`, error.message)
+    })
+    .finally(() => {
+      disableDatabaseWriteLock()
+      backupRunning = false
     })
 
   return true
@@ -347,6 +405,61 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
     }
   })
 
+  // Trigger full backup + gzip + R2 upload manually (protected by EDDATA_ADMIN_TOKEN)
+  router.post('/backup-now', async (ctx) => {
+    ctx.set('Cache-Control', 'no-store')
+
+    if (!EDDATA_ADMIN_TOKEN) {
+      ctx.status = 503
+      ctx.body = {
+        status: 'disabled',
+        message: 'Manual backup is disabled because EDDATA_ADMIN_TOKEN is not configured'
+      }
+      return
+    }
+
+    if (!isAuthorizedAdmin(ctx)) {
+      ctx.status = 401
+      ctx.body = {
+        status: 'unauthorized',
+        message: 'Valid admin token required'
+      }
+      return
+    }
+
+    if (backupRunning || maintenanceRunning) {
+      ctx.status = 409
+      ctx.body = {
+        status: 'already_running',
+        message: 'Backup or maintenance is already in progress'
+      }
+      return
+    }
+
+    try {
+      await backupNowRateLimiter.consume('backup-now')
+    } catch (rateLimitErr) {
+      const retryAfterSeconds = Math.ceil((rateLimitErr.msBeforeNext || 300000) / 1000)
+      ctx.set('Retry-After', String(retryAfterSeconds))
+      ctx.status = 429
+      ctx.body = {
+        status: 'rate_limited',
+        message: `Please wait ${retryAfterSeconds}s before triggering another backup`
+      }
+      return
+    }
+
+    triggerBackupAndUpload('manual')
+
+    ctx.status = 202
+    ctx.body = {
+      status: 'started',
+      r2Enabled: isR2Configured(),
+      message: 'Backup, compression, and R2 upload triggered',
+      timestamp: new Date().toISOString()
+    }
+  })
+
   // Health check endpoint for load balancers
   router.get('/health', (ctx) => {
     ctx.set('Cache-Control', 'no-store')
@@ -360,13 +473,15 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
         lastMessageAt: lastEddnMessageAt ? new Date(lastEddnMessageAt).toISOString() : null,
         reconnects: eddnReconnectCount
       },
-      statsRunning
+      statsRunning,
+      backupRunning,
+      r2Enabled: isR2Configured()
     }
 
     if (maintenanceRunning) {
       healthStatus.maintenance = {
         running: true,
-        duration: maintenanceStartTime ? Math.round((performance.now() - maintenanceStartTime) / 1000) : 0
+        duration: maintenanceStartTime ? Math.round((Date.now() - maintenanceStartTime) / 1000) : 0
       }
     }
 
@@ -413,26 +528,24 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
   // Run startup maintenance asynchronously in the background (non-blocking)
   console.log('Starting background maintenance tasks (non-blocking)...')
   maintenanceRunning = true
-  maintenanceStartTime = performance.now()
+  maintenanceStartTime = Date.now()
 
   startupMaintenance()
     .then(() => {
       maintenanceRunning = false
+      maintenanceStartTime = null
       console.log('Background maintenance completed')
     })
     .catch(err => {
       maintenanceRunning = false
+      maintenanceStartTime = null
       console.error('Startup maintenance error:', err)
     })
 
   // If a backup log does not exist, create a new backup immediately
   if (!fs.existsSync(EDDATA_BACKUP_LOG)) {
     console.log('No backup log found, creating backup now')
-    enableDatabaseWriteLock()
-
-    runNpmScript('backup')
-      .catch(error => console.error('Initial backup failed:', error.message))
-      .finally(() => disableDatabaseWriteLock())
+    triggerBackupAndUpload('initial')
   } else {
     console.log('Confirmed existing backup log found')
   }
@@ -446,7 +559,7 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
     maintenanceRunning = true
     maintenanceStartTime = Date.now()
     try {
-      await runNpmScript('maintenance:daily')
+      await runCollectorTask('maintenance:daily')
     } catch (error) {
       console.error('Scheduled daily maintenance failed:', error.message)
     } finally {
@@ -454,6 +567,14 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
       maintenanceStartTime = null
     }
   }))
+
+  // Optional daily backup + Cloudflare R2 upload (04:00 UTC, right after daily maintenance)
+  if (R2_DAILY_BACKUP) {
+    scheduledTasks.push(cron.schedule('0 4 * * *', () => {
+      triggerBackupAndUpload('daily')
+    }))
+    console.log('Daily backup & R2 upload scheduled at 04:00 UTC (R2_DAILY_BACKUP=true)')
+  }
 
   // Weekly maintenance window (aligned with Elite Dangerous Thursday 07:00-09:00 UTC maintenance)
   scheduledTasks.push(cron.schedule(`0 0 ${MAINTENANCE_WINDOW_START_HOUR} * * ${MAINTENANCE_DAY_OF_WEEK}`, async () => {
@@ -466,13 +587,13 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
     enableDatabaseWriteLock()
 
     try {
-      await runNpmScript('maintenance:weekly')
+      await runCollectorTask('maintenance:weekly')
     } catch (error) {
       console.error('Scheduled weekly maintenance failed:', error.message)
     }
 
     try {
-      await runNpmScript('backup')
+      await runCollectorTask('backup')
     } catch (error) {
       console.error('Scheduled backup failed:', error.message)
     } finally {
@@ -481,12 +602,12 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
       maintenanceStartTime = null
     }
 
-    runNpmScript('backup:compress')
+    runCollectorTask('backup:compress')
       .catch(error => console.error('Scheduled backup:compress failed:', error.message))
   }))
 
   scheduledTasks.push(cron.schedule(`0 15 ${MAINTENANCE_WINDOW_END_HOUR} * * ${MAINTENANCE_DAY_OF_WEEK}`, () => {
-    runNpmScript('stats:commodity')
+    runCollectorTask('stats:commodity')
       .catch(error => console.error('Post-maintenance stats:commodity failed:', error.message))
   }))
 
@@ -544,8 +665,9 @@ if (SAVE_PAYLOAD_EXAMPLES === true &&
         const duration = getPerformanceDuration('message-processing-start')
         console.log(`Processed ${messageCount} messages in ${Math.round(duration)}ms (avg: ${Math.round(duration / 1000)}ms/msg)`)
 
-        performance.clearMarks()
-        performance.clearMeasures()
+        performance.clearMarks('message-processing-start')
+        performance.clearMarks('message-processing-start-end')
+        performance.clearMeasures('message-processing-start-duration')
         performanceMark('message-processing-start')
       }
 
