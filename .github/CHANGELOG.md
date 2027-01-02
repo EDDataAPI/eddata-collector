@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Updated `@koa/router` to `^16.1.0`, `lru-cache` to `^11.6.9`, and refreshed transitive dependencies in `package-lock.json` (`npm audit` = 0 vulnerabilities).
+
 ### Added
 - Admin token authentication (`EDDATA_ADMIN_TOKEN`), in-flight execution lock, and 60-second cooldown on `POST /refresh-stats`.
 - Configurable CORS allowlist (`EDDATA_ALLOWED_ORIGINS`, defaulting to `https://eddata.app,https://www.eddata.app`) and HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Updated `@koa/router` to `^16.1.0`, `lru-cache` to `^11.6.9`, and refreshed transitive dependencies in `package-lock.json` (`npm audit` = 0 vulnerabilities).
+
 ### Security & Fixed (1.14.0) — Deep Audit Hardening & Reliability
 - **Path Traversal Prevention (`lib/event-handlers/commodity-event.js`, `lib/stats/commodity-stats.js`):** Strictly validated untrusted EDDN `commodity.name` against `/^[a-z0-9_-]{1,80}$/` and confined `_saveReport` strictly within `EDDATA_CACHE_DIR` with atomic writes.
 - **Zip-Bomb & Write-Lock Safety (`index.js`):** Added 4 MB `maxOutputLength` cap to `zlib.inflate`, removed ineffective per-message `AbortController` timers, and checked `databaseWriteLocked`/`shuttingDown` inside inflate callbacks.
